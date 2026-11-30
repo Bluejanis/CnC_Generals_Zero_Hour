@@ -81,7 +81,6 @@ set(GAMEENGINEDEVICE_SRC
     Include/W3DDevice/GameClient/W3DWater.h
     Include/W3DDevice/GameClient/W3DWaterTracks.h
 #    Include/W3DDevice/GameClient/W3DWaypointBuffer.h
-#    Include/W3DDevice/GameClient/W3DWebBrowser.h
     Include/W3DDevice/GameClient/WorldHeightMap.h
 #    Include/W3DDevice/GameLogic/W3DGameLogic.h
 #    Include/W3DDevice/GameLogic/W3DGhostObject.h
@@ -172,7 +171,6 @@ set(GAMEENGINEDEVICE_SRC
     Source/W3DDevice/GameClient/W3DScreenshot.cpp
     Source/W3DDevice/GameClient/stb_image_write_impl.cpp
 #    Source/W3DDevice/GameClient/W3dWaypointBuffer.cpp
-#    Source/W3DDevice/GameClient/W3DWebBrowser.cpp
     Source/W3DDevice/GameClient/Water/W3DWater.cpp
     Source/W3DDevice/GameClient/Water/W3DWaterTracks.cpp
     Source/W3DDevice/GameClient/WorldHeightMap.cpp
@@ -185,12 +183,11 @@ set(GAMEENGINEDEVICE_SRC
 if(WIN32)
     # Windows-specific files (use Windows API for filesystem)
     list(APPEND GAMEENGINEDEVICE_SRC
-        Include/MilesAudioDevice/MilesAudioManager.h
         Include/VideoDevice/Bink/BinkVideoPlayer.h
+        Include/Win32Device/Common/GXD3DWin32.h
         Include/Win32Device/Common/Win32LANInterface.h
         Include/Win32Device/Common/Win32LocalFile.h
         Include/Win32Device/Common/Win32LocalFileSystem.h
-        Source/MilesAudioDevice/MilesAudioManager.cpp
         Source/VideoDevice/Bink/BinkVideoPlayer.cpp
         Source/Win32Device/Common/Win32LANInterface.cpp
         Source/Win32Device/Common/Win32LocalFile.cpp
@@ -198,6 +195,13 @@ if(WIN32)
 #        Source/Win32Device/Common/Win32OSDisplay.cpp
 #        Source/Win32Device/GameClient/Win32DIKeyboard.cpp
     )
+    # Never compile Miles alongside MiniAudio/OpenAL (duplicate PlayingAudio / MAXPROVIDERS symbols).
+    if(NOT SAGE_USE_MINIAUDIO AND NOT SAGE_USE_OPENAL)
+        list(APPEND GAMEENGINEDEVICE_SRC
+            Include/MilesAudioDevice/MilesAudioManager.h
+            Source/MilesAudioDevice/MilesAudioManager.cpp
+        )
+    endif()
 else()
     # GeneralsX @refactor Mr. Meesseeks 17/09/2026 POSIX network interface implementation
     list(APPEND GAMEENGINEDEVICE_SRC
@@ -236,12 +240,20 @@ target_link_libraries(corei_gameenginedevice_public INTERFACE
     corei_gameengine_public
 )
 
+if(NOT SAGE_USE_OPENAL)
+    target_sources(corei_gameenginedevice_private INTERFACE
+        Include/NullAudioDevice/NullAudioManager.h
+    )
+endif()
+
 if(WIN32)
     target_link_libraries(corei_gameenginedevice_public INTERFACE
         deps_bink
         d3d8lib
-        deps_miles
     )
+    if(NOT SAGE_USE_MINIAUDIO AND NOT SAGE_USE_OPENAL)
+        target_link_libraries(corei_gameenginedevice_public INTERFACE deps_miles)
+    endif()
 endif()
 
 # GeneralsX @build BenderAI 13/02/2026 OpenAL audio library for Linux
@@ -289,6 +301,13 @@ if(SAGE_USE_MINIAUDIO)
 
     target_link_libraries(corei_gameenginedevice_public INTERFACE miniaudio_lib)
 
+    if(RTS_BUILD_OPTION_FFMPEG AND NOT EMSCRIPTEN)
+        target_sources(corei_gameenginedevice_private INTERFACE
+            Include/MiniAudioDevice/MiniAudioMusicStream.h
+            Source/MiniAudioDevice/MiniAudioMusicStream.cpp
+        )
+    endif()
+
     target_sources(corei_gameenginedevice_private INTERFACE
         Include/MiniAudioDevice/MiniAudioManager.h
         Include/MiniAudioDevice/MiniAudioStream.h
@@ -298,8 +317,15 @@ if(SAGE_USE_MINIAUDIO)
 endif()
 
 if(RTS_BUILD_OPTION_FFMPEG)
-    find_package(PkgConfig REQUIRED)
-    pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavcodec libavformat libavutil libswscale)
+    if(WIN32 AND MSVC)
+        # GeneralsX @build Copilot 25/11/2026 Resolve vcpkg FFmpeg on MSVC via cmake/FindFFmpeg.cmake (no pkg-config needed)
+        find_package(FFmpeg REQUIRED COMPONENTS AVCODEC AVFORMAT AVUTIL SWSCALE SWRESAMPLE)
+        set(_FFMPEG_TARGET_OR_LIBS ${FFMPEG_LIBRARIES})
+    else()
+        find_package(PkgConfig REQUIRED)
+        pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavcodec libavformat libavutil libswscale)
+        set(_FFMPEG_TARGET_OR_LIBS PkgConfig::FFMPEG)
+    endif()
 
     if(FFMPEG_FOUND)
         target_sources(corei_gameenginedevice_private INTERFACE
@@ -309,7 +335,36 @@ if(RTS_BUILD_OPTION_FFMPEG)
             Source/VideoDevice/FFmpeg/FFmpegVideoPlayer.cpp
         )
         target_include_directories(corei_gameenginedevice_private INTERFACE ${FFMPEG_INCLUDE_DIRS})
-        target_link_libraries(corei_gameenginedevice_private INTERFACE PkgConfig::FFMPEG)
+        target_link_libraries(corei_gameenginedevice_private INTERFACE ${_FFMPEG_TARGET_OR_LIBS})
         target_compile_definitions(corei_gameenginedevice_public INTERFACE RTS_HAS_FFMPEG)
     endif()
+endif()
+
+# GeneralsX @feature Build reusable WebGPU context and its browser acceptance probe.
+if(SAGE_USE_WEBGPU)
+    add_library(webgpu_context STATIC
+        Include/WebGPUDevice/WebGPUD3D8.h
+        Include/WebGPUDevice/WebGPUContext.h
+        Source/WebGPUDevice/WebGPUD3D8.cpp
+        Source/WebGPUDevice/WebGPUContext.cpp
+        Source/WebGPUDevice/WebGPUBrowserBridge.cpp
+    )
+    target_include_directories(webgpu_context PUBLIC
+        Include
+        ${dxvk_SOURCE_DIR}/include/dxvk
+        ${CMAKE_SOURCE_DIR}/Core/Libraries/Source/WWVegas/WWLib
+        ${CMAKE_SOURCE_DIR}/Dependencies/Utility
+    )
+    target_compile_features(webgpu_context PRIVATE cxx_std_20)
+    target_link_libraries(webgpu_context PUBLIC webgpu_runtime)
+
+    add_executable(webgpu_context_probe
+        Source/WebGPUDevice/WebGPUContextProbe.cpp
+    )
+    target_compile_features(webgpu_context_probe PRIVATE cxx_std_20)
+    target_link_libraries(webgpu_context_probe PRIVATE webgpu_context)
+    set_target_properties(webgpu_context_probe PROPERTIES
+        OUTPUT_NAME WebGPUContextProbe
+        SUFFIX ".html"
+    )
 endif()

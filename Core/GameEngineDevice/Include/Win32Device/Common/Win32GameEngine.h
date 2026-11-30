@@ -37,12 +37,17 @@
 #include "GameClient/ParticleSys.h"
 #include "GameLogic/GameLogic.h"
 #include "GameNetwork/NetworkInterface.h"
+// GeneralsX @feature Copilot 25/11/2026 Use MiniAudio (with NullAudioManager for headless) on Win64 when SAGE_USE_MINIAUDIO is enabled.
+#ifdef SAGE_USE_MINIAUDIO
+#include "MiniAudioDevice/MiniAudioManager.h"
+#include "NullAudioDevice/NullAudioManager.h"
+#else
 #include "MilesAudioDevice/MilesAudioManager.h"
+#endif
 #include "Win32Device/Common/Win32LocalFileSystem.h"
 #include "W3DDevice/Common/W3DModuleFactory.h"
 #include "W3DDevice/GameLogic/W3DGameLogic.h"
 #include "W3DDevice/GameClient/W3DGameClient.h"
-#include "W3DDevice/GameClient/W3DWebBrowser.h"
 #include "W3DDevice/Common/W3DFunctionLexicon.h"
 #include "W3DDevice/Common/W3DRadar.h"
 #include "W3DDevice/Common/W3DThingFactory.h"
@@ -79,7 +84,6 @@ protected:
 	virtual ArchiveFileSystem *createArchiveFileSystem() override;	///< factory for archive file system
 	virtual NetworkInterface *createNetwork();				///< Factory for the network
 	virtual Radar *createRadar(Bool dummy) override;						///< Factory for radar
-	virtual WebBrowser *createWebBrowser() override;						///< Factory for embedded browser
 	virtual AudioManager *createAudioManager(Bool dummy) override;				///< Factory for audio device
 	virtual ParticleSystemManager* createParticleSystemManager(Bool dummy) override;
 
@@ -110,10 +114,15 @@ inline Radar *Win32GameEngine::createRadar(Bool dummy)
 		return NEW RadarDummy;
 	return NEW W3DRadar;
 }
-inline WebBrowser *Win32GameEngine::createWebBrowser() { return NEW CComObject<W3DWebBrowser>; }
 inline AudioManager *Win32GameEngine::createAudioManager(Bool dummy)
 {
+#ifdef SAGE_USE_MINIAUDIO
+	if (dummy)
+		return NEW NullAudioManager;
+	return NEW MiniAudioManager;
+#else
 	if (dummy)
 		return NEW MilesAudioManagerDummy;
 	return NEW MilesAudioManager;
+#endif
 }

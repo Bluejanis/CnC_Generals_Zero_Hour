@@ -27,7 +27,8 @@
 
 #pragma once
 
-#ifndef _WIN32
+// GeneralsX @feature fbraz 26/11/2026 Enable SDL3 windowing and input on Windows builds
+#if defined(SAGE_USE_SDL3) || !defined(_WIN32)
 
 // SYSTEM INCLUDES
 #include <SDL3/SDL.h>
@@ -58,6 +59,8 @@ public:
 	virtual KeyboardIO *getKeyboard(void);
 	virtual Bool getCapsState(void);  // GeneralsX @build fbraz 12/02/2026 BenderAI - Caps Lock state
 	virtual WideChar getLayoutKeyLabel(KeyDefType key);
+	// GeneralsX @feature fbraz3 20/11/2026 Query macOS Command (GUI) modifier state
+	virtual Bool isCommand(void) const override;
 	
 	// SDL3-specific methods - Fighter19 pattern
 	// GeneralsX @refactor felipebraz 16/02/2026 Add direct addSDLEvent() method

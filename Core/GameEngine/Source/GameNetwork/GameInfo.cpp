@@ -203,17 +203,19 @@ void GameSlot::setMapAvailability( Bool hasMap )
 
 void GameSlot::setState( SlotState state, UnicodeString name, UnsignedInt IP )
 {
-	if (!(isAI() &&  (state == SLOT_EASY_AI || state == SLOT_MED_AI || state == SLOT_BRUTAL_AI)))
+	if (!(isAI() &&  (state == SLOT_EASY_AI || state == SLOT_MED_AI || state == SLOT_BRUTAL_AI || state == SLOT_MAVERICK_AI)))
 	{
 		m_color = -1;
 		m_startPos = -1;
 		m_playerTemplate = -1;
 		m_teamNumber = -1;
 
+#if defined(SAGE_USE_GAMESPY)
 		if (state == SLOT_OPEN && TheGameSpyGame && TheGameSpyGame->getConstSlot(0) == this)
 		{
 			DEBUG_CRASH(("Game Is Hosed!"));
 		}
+#endif
 	}
 	if (state == SLOT_PLAYER)
 	{
@@ -240,6 +242,9 @@ void GameSlot::setState( SlotState state, UnicodeString name, UnsignedInt IP )
 		case SLOT_BRUTAL_AI:
 			m_name = TheGameText->fetch("GUI:HardAI");
 			break;
+		case SLOT_MAVERICK_AI:
+			m_name = UnicodeString(L"Maverick Army");
+			break;
 		case SLOT_CLOSED:
 		default:
 			m_name = TheGameText->fetch("GUI:Closed");
@@ -258,12 +263,12 @@ Bool GameSlot::isHuman() const
 
 Bool GameSlot::isOccupied() const
 {
-	return m_state == SLOT_PLAYER || m_state == SLOT_EASY_AI || m_state == SLOT_MED_AI || m_state == SLOT_BRUTAL_AI;
+	return m_state == SLOT_PLAYER || m_state == SLOT_EASY_AI || m_state == SLOT_MED_AI || m_state == SLOT_BRUTAL_AI || m_state == SLOT_MAVERICK_AI;
 }
 
 Bool GameSlot::isAI() const
 {
-	return m_state == SLOT_EASY_AI || m_state == SLOT_MED_AI || m_state == SLOT_BRUTAL_AI;
+	return m_state == SLOT_EASY_AI || m_state == SLOT_MED_AI || m_state == SLOT_BRUTAL_AI || m_state == SLOT_MAVERICK_AI;
 }
 
 Bool GameSlot::isPlayer( AsciiString userName ) const
@@ -1035,6 +1040,8 @@ static AsciiString buildGameInfoAsciiString(const GameInfo& game, const AsciiStr
 				c = 'E';
 			else if (slot->getState() == SLOT_MED_AI)
 				c = 'M';
+			else if (slot->getState() == SLOT_MAVERICK_AI)
+				c = 'X';
 			else
 				c = 'H';
 			str.format("C%c,%d,%d,%d,%d:", c,
@@ -1527,6 +1534,11 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options)
 								{
 									newSlot[i].setState(SLOT_BRUTAL_AI);
 									//DEBUG_LOG(("ParseAsciiStringToGameInfo - Brutal AI"));
+								}
+								break;
+								case 'X':
+								{
+									newSlot[i].setState(SLOT_MAVERICK_AI);
 								}
 								break;
 								default:
