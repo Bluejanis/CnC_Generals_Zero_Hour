@@ -41,7 +41,7 @@ on:
 jobs:
   build-mac-app:
     name: ${{ matrix.game.id }}@${{ inputs.preset }}
-    runs-on: ${{ inputs.runner == 'local' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted", "macOS", "ARM64", "local-mac"]') || 'macos-latest' }}
+    runs-on: ${{ inputs.runner == 'local' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted", "macOS", "ARM64", "local-mac"]') || 'macos-15' }}
     timeout-minutes: 120
     strategy:
       fail-fast: false

@@ -1,5 +1,5 @@
 # GitTag stays the upstream release: the update check and the online server compare it
-set(GENERALS_GIT_OVERRIDE_TAG "1.0.7")
+set(GENERALS_GIT_OVERRIDE_TAG "1.0.9")
 # Release name for the menus: the newest fork release tag on this commit
 set(_fork_git "${GIT_EXECUTABLE}")
 if(NOT _fork_git)

@@ -18,7 +18,7 @@ jobs:
   build-windows:
     name: ${{ matrix.game.id }} x64
     runs-on: windows-2022
-    timeout-minutes: 45
+    timeout-minutes: 90 # A cold vcpkg build must compile FFmpeg and its dependencies.
     strategy:
       fail-fast: false
       matrix:
