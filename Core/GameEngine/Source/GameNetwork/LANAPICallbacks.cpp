@@ -37,6 +37,7 @@
 #include "Common/GlobalData.h"
 #include "Common/MessageStream.h"
 #if RTS_ZEROHOUR
+#include "Common/InterruptedMatch.h"
 #include "Common/LobbyTransfer.h"
 #include "Common/MultiplayerSave.h"
 #endif
@@ -258,6 +259,8 @@ void LANAPI::OnGameStart()
 
 		Bool canLoadSave = TRUE;
 #if RTS_ZEROHOUR
+		InterruptedMatch::onMatchStart(*m_currentGame);
+
 		// GeneralsX @feature Bluejanis 15/12/2026 The connections are made for the slots of the saved match, so this comes first.
 		if (isSavedMatch(*m_currentGame))
 			canLoadSave = MultiplayerSave::assignSlots(*m_currentGame);

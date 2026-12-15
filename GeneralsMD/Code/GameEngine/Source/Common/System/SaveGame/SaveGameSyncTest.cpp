@@ -23,6 +23,7 @@
 #include "Common/GameState.h"
 #include "Common/GlobalData.h"
 #include "Common/MessageStream.h"
+#include "Common/InterruptedMatch.h"
 #include "Common/MultiplayerSave.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
@@ -246,7 +247,8 @@ int playNetworkGame()
 	while (endFrame == 0 || TheGameLogic->getFrame() < endFrame)
 	{
 		TheMessageStream->propagateMessages();
-		MultiplayerSave::update();
+		MultiplayerSave::continueQueuedMatch();
+		InterruptedMatch::update();
 		if (TheNetwork == nullptr)
 		{
 			printf("The network game was stopped\n");

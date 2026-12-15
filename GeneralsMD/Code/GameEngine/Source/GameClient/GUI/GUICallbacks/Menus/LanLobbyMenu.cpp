@@ -34,6 +34,7 @@
 #include "Common/crc.h"
 #include "Common/GameEngine.h"
 #include "Common/GlobalData.h"
+#include "Common/InterruptedMatch.h"
 #include "Common/MultiplayerSettings.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
@@ -661,7 +662,11 @@ void LanLobbyMenuUpdate( WindowLayout * layout, void *userData)
 		shutdownComplete(layout);
 
 	if (TheShell->isAnimFinished() && !LANbuttonPushed && TheLAN)
+	{
 		TheLAN->update();
+		if (!LANbuttonPushed)
+			InterruptedMatch::returnToLobby();
+	}
 
 	if (LANSocketErrorDetected == TRUE) {
 		LANSocketErrorDetected = FALSE;
@@ -813,6 +818,7 @@ WindowMsgHandledType LanLobbyMenuSystem( GameWindow *window, UnsignedInt msg,
 					//shellmapOn = TRUE;
 					LANbuttonPushed = true;
 					DEBUG_LOG(("Back was hit - popping to main menu"));
+					InterruptedMatch::forget();
 					TheShell->pop();
 					delete TheLAN;
 					TheLAN = nullptr;

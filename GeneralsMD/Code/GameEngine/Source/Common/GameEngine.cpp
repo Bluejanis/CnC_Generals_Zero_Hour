@@ -50,6 +50,7 @@
 #include "Common/GlobalData.h"
 #include "Common/PerfTimer.h"
 #include "Common/RandomValue.h"
+#include "Common/InterruptedMatch.h"
 #include "Common/MultiplayerSave.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/ModuleFactory.h"
@@ -1037,7 +1038,8 @@ void GameEngine::update()
 			TheMessageStream->propagateMessages();
 
 			// GeneralsX @feature Bluejanis 15/12/2026 Load or save a multiplayer match between two frames.
-			MultiplayerSave::update();
+			MultiplayerSave::continueQueuedMatch();
+			InterruptedMatch::update();
 
 			if (TheNetwork != nullptr)
 			{

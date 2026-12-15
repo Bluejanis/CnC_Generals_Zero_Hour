@@ -90,12 +90,10 @@ public:
 	static Bool assignSlots(NGMPGame &game);
 #endif
 
-	// These happen at the beginning of the next engine update.
-	static void queueSavedMatch(const AsciiString &filePath, GameMode gameMode);	///< Loads the save
-	static void queueAutoSave();										///< Saves the match, so that it can be continued after a connection loss
-	static void update();
-
+	// Loads the save at the beginning of the next engine update.
+	static void queueSavedMatch(const AsciiString &filePath, GameMode gameMode);
 	static Bool isContinuingSavedMatch();
+	static void continueQueuedMatch();
 
 	// Copies the settings of the saved match to the game of the lobby, but keeps the connection data of the players.
 	static void applySavedMatchToLobby(const GameInfo &savedGame);
@@ -107,8 +105,6 @@ private:
 		Int lobbySlots[MAX_SLOTS];
 	};
 
-	static void continueQueuedMatch();
-	static void autoSave();
 	static Bool matchPlayersToSlots(const MultiplayerSaveInfo &info, const GameInfo &lobby, SlotAssignment &assignment);
 
 	template <typename Slot, typename Game>

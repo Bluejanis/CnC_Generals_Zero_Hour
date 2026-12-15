@@ -74,6 +74,7 @@ set(GAMEENGINE_SRC
     Include/Common/Module.h
     Include/Common/ModuleFactory.h
     Include/Common/Money.h
+    Include/Common/InterruptedMatch.h
     Include/Common/LobbyTransfer.h
     Include/Common/MapFiles.h
     Include/Common/MultiplayerSave.h
@@ -656,6 +657,7 @@ set(GAMEENGINE_SRC
     Source/Common/System/registry.cpp
     Source/Common/System/SaveGame/GameState.cpp
     Source/Common/System/SaveGame/GameStateMap.cpp
+    Source/Common/System/SaveGame/InterruptedMatch.cpp
     Source/Common/System/SaveGame/LobbyTransfer.cpp
     Source/Common/System/SaveGame/MapFiles.cpp
     Source/Common/System/SaveGame/MultiplayerSave.cpp

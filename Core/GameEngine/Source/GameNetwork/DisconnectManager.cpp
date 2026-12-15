@@ -27,7 +27,7 @@
 
 #include "Common/Recorder.h"
 #if RTS_ZEROHOUR
-#include "Common/MultiplayerSave.h"
+#include "Common/InterruptedMatch.h"
 #endif
 #include "GameClient/DisconnectMenu.h"
 #include "GameClient/InGameUI.h"
@@ -463,6 +463,9 @@ void DisconnectManager::allCommandsReady(UnsignedInt frame, ConnectionManager *c
 			TheDisconnectMenu->hideScreen();
 			m_disconnectState = DISCONNECTSTATETYPE_SCREENOFF;
 			TheNetwork->notifyOthersOfNewFrame(frame);
+#if RTS_ZEROHOUR
+			InterruptedMatch::onConnectionRestored();
+#endif
 
 			// reset the votes since we're moving to a new frame.
 			for (Int i = 0; i < MAX_SLOTS; ++i) {
@@ -564,8 +567,7 @@ void DisconnectManager::turnOnScreen(ConnectionManager *conMgr) {
 	m_haveNotifiedOtherPlayersOfCurrentFrame = FALSE;
 
 #if RTS_ZEROHOUR
-	// GeneralsX @feature Bluejanis 15/12/2026 Save the match, so that the players can continue it if the connection does not recover.
-	MultiplayerSave::queueAutoSave();
+	InterruptedMatch::onConnectionLost();
 #endif
 
 	m_timeOfDisconnectScreenOn = timeGetTime();
@@ -597,6 +599,9 @@ void DisconnectManager::disconnectPlayer(Int slot, ConnectionManager *conMgr) {
 		UnicodeString uname = conMgr->getPlayerName(slot);
 		TheRecorder->logPlayerDisconnect(uname, slot);
 		TheDisconnectMenu->removePlayer(transSlot, uname);
+#if RTS_ZEROHOUR
+		InterruptedMatch::onPlayerDropped();
+#endif
 
 		PlayerLeaveCode retcode = conMgr->disconnectPlayer(slot);
 		DEBUG_ASSERTCRASH((retcode != PLAYERLEAVECODE_UNKNOWN), ("Invalid player leave code"));

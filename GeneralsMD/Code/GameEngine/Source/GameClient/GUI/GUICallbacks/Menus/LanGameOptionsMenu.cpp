@@ -32,6 +32,7 @@
 
 #include "Common/PlayerTemplate.h"
 #include "Common/GameEngine.h"
+#include "Common/InterruptedMatch.h"
 #include "Common/MultiplayerSave.h"
 #include "Common/UserPreferences.h"
 #include "Common/QuotedPrintable.h"
@@ -945,6 +946,12 @@ void LanGameOptionsMenuInit( WindowLayout *layout, void *userData )
 
 	//The dialog needs to react differently depending on whether it's the host or not.
 	TheMapCache->updateCache();
+	const AsciiString interruptedMatch = InterruptedMatch::takeSaveForNewLobby();
+	if (!interruptedMatch.isEmpty())
+	{
+		GadgetListBoxAddEntryText(listboxChatWindowLanGame, TheGameText->FETCH_OR_SUBSTITUTE("GUI:ConnectionLostWaitForPlayers",
+			L"The connection was lost. Start the saved match when the other players are back."), chatSystemColor, -1, 0);
+	}
 	if (TheLAN->AmIHost())
 	{
 		// read in some prefs
@@ -954,7 +961,7 @@ void LanGameOptionsMenuInit( WindowLayout *layout, void *userData )
 		slot->setColor( pref.getPreferredColor() );
 		slot->setPlayerTemplate( pref.getPreferredFaction() );
 		slot->setNATBehavior(FirewallHelperClass::FIREWALL_TYPE_SIMPLE);
-		AsciiString mapName = pref.getPreferredMap();
+		AsciiString mapName = interruptedMatch.isEmpty() ? pref.getPreferredMap() : interruptedMatch;
 		const MapMetaData *mapData = TheMapCache ? TheMapCache->findMap(mapName) : nullptr;
 		if (mapData != nullptr)
 		{

@@ -840,6 +840,14 @@ void LANAPI::RequestGameJoinDirectConnect(UnsignedInt ipaddress)
 	/* 	fprintf(stderr, "[LAN86] RequestGameJoinDirectConnect local=%d.%d.%d.%d remote=%d.%d.%d.%d prevPending=%d\n",
 		PRINTF_IP_AS_4_INTS(m_localIP), PRINTF_IP_AS_4_INTS(ipaddress), m_pendingAction); */
 
+	RequestGameInfo(ipaddress);
+
+	m_pendingAction = ACT_JOINDIRECTCONNECT;
+	m_expiration = timeGetTime() + m_actionTimeout;
+}
+
+void LANAPI::RequestGameInfo(UnsignedInt ipaddress)
+{
 	LANMessage msg;
 	msg.messageType = LANMessage::MSG_REQUEST_GAME_INFO;
 	fillInLANMessage(&msg);
@@ -848,9 +856,6 @@ void LANAPI::RequestGameJoinDirectConnect(UnsignedInt ipaddress)
 	CopyWcharToWindowsWideChar(msg.PlayerInfo.playerName, m_name.str(), ARRAY_SIZE(msg.PlayerInfo.playerName) - 1);
 
 	sendMessage(&msg, ipaddress);
-
-	m_pendingAction = ACT_JOINDIRECTCONNECT;
-	m_expiration = timeGetTime() + m_actionTimeout;
 }
 
 void LANAPI::RequestGameLeave()

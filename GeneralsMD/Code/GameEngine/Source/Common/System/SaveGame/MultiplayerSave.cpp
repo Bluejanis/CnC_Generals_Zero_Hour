@@ -29,8 +29,6 @@
 #include "Common/GlobalData.h"
 #include "Common/LobbyTransfer.h"
 #include "Common/LocalFileSystem.h"
-#include "Common/RandomValue.h"
-#include "GameClient/DisconnectMenu.h"
 #include "GameClient/GadgetListBox.h"
 #include "GameClient/GameText.h"
 #include "GameClient/GameWindow.h"
@@ -55,7 +53,6 @@ constexpr Int MAX_DISPLAYED_DESCRIPTION_LENGTH = 40;
 AsciiString s_queuedFilePath;
 GameMode s_networkGameMode = GAME_NONE;
 Bool s_isLoading = FALSE;
-Bool s_isAutoSaveQueued = FALSE;
 
 // The name comes from another machine, so it must not be able to point to another directory.
 AsciiString getSafeFileName(const AsciiString &announcedFileName, UnsignedInt crc)
@@ -372,36 +369,6 @@ void MultiplayerSave::queueSavedMatch(const AsciiString &filePath, GameMode game
 	s_networkGameMode = gameMode;
 }
 
-void MultiplayerSave::queueAutoSave()
-{
-	s_isAutoSaveQueued = TRUE;
-}
-
-void MultiplayerSave::update()
-{
-	if (!s_queuedFilePath.isEmpty())
-		continueQueuedMatch();
-
-	if (s_isAutoSaveQueued)
-	{
-		s_isAutoSaveQueued = FALSE;
-		autoSave();
-	}
-}
-
-void MultiplayerSave::autoSave()
-{
-	if (TheNetwork == nullptr || !TheGameLogic->isInMultiplayerGame())
-		return;
-
-	// The seed identifies the match, so each match only keeps its newest automatic save.
-	AsciiString fileName;
-	fileName.format("connection-lost_%08X.sav", GetGameLogicRandomSeed());
-	const SaveResult result = TheGameState->saveGame(fileName, L"Connection lost", SAVE_FILE_TYPE_NORMAL);
-	if (result.saveCode == SC_OK)
-		TheDisconnectMenu->showChat(L"The match was saved. You can continue it later with \"Load Game\" in a lobby.");
-}
-
 Bool MultiplayerSave::isContinuingSavedMatch()
 {
 	return s_isLoading;
@@ -409,6 +376,9 @@ Bool MultiplayerSave::isContinuingSavedMatch()
 
 void MultiplayerSave::continueQueuedMatch()
 {
+	if (s_queuedFilePath.isEmpty())
+		return;
+
 	AvailableGameInfo gameInfo;
 	gameInfo.filename = s_queuedFilePath;
 	gameInfo.next = nullptr;
