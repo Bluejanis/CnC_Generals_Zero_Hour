@@ -26,6 +26,9 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/Recorder.h"
+#if RTS_ZEROHOUR
+#include "Common/MultiplayerSave.h"
+#endif
 #include "GameClient/DisconnectMenu.h"
 #include "GameClient/InGameUI.h"
 #include "GameLogic/GameLogic.h"
@@ -559,6 +562,11 @@ void DisconnectManager::turnOnScreen(ConnectionManager *conMgr) {
 	TheDisconnectMenu->hidePacketRouterTimeout();
 
 	m_haveNotifiedOtherPlayersOfCurrentFrame = FALSE;
+
+#if RTS_ZEROHOUR
+	// GeneralsX @feature Bluejanis 15/12/2026 Save the match, so that the players can continue it if the connection does not recover.
+	MultiplayerSave::queueAutoSave();
+#endif
 
 	m_timeOfDisconnectScreenOn = timeGetTime();
 	DEBUG_LOG(("DisconnectManager::turnOnScreen - turned on screen at time %d", m_timeOfDisconnectScreenOn));
