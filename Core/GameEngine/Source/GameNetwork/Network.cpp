@@ -121,6 +121,7 @@ public:
 	virtual Bool isStalling() override;
 	virtual void parseUserList( const GameInfo *game ) override;
 	virtual void startGame() override;																			///< Sets the network game frame counter to -1
+	virtual void prepareContinuedMatch() override;
 	virtual void setStartFrame(UnsignedInt frame) override;
 
 	virtual void sendChat(UnicodeString text, Int playerMask) override;
@@ -442,16 +443,20 @@ void Network::parseUserList( const GameInfo *game )
 void Network::startGame() {
 }
 
+void Network::prepareContinuedMatch()
+{
+	m_conMgr->resetFrames();
+}
+
 /**
  * Move the window of frames that nobody can send commands for from the beginning of a match to the given frame.
- * The other players must not have sent any frame data yet.
+ * Other players can have started already, so this must keep the frame data that they sent.
  */
 void Network::setStartFrame(UnsignedInt frame)
 {
 	m_startFrame = frame;
 	m_lastExecutionFrame = frame + m_runAhead - 2;
 	m_lastFrameCompleted = frame + m_runAhead - 2;
-	m_conMgr->resetFrames();
 	m_conMgr->zeroFrames(frame, m_runAhead - 1);
 }
 
