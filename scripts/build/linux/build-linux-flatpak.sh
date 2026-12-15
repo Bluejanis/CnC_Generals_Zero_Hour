@@ -94,14 +94,10 @@ BUILDER_ARGS=(
     --install-deps-from=flathub
 )
 
-if [[ -n "${GENERALS_GIT_OVERRIDE_TAG:-}" ]] || [[ -n "${GENERALS_GIT_OVERRIDE_TSTAMP:-}" ]]; then
-    cat > "${PROJECT_ROOT}/.git-override.cmake" <<EOF
-set(GENERALS_GIT_OVERRIDE_TAG "${GENERALS_GIT_OVERRIDE_TAG:-}")
-set(GENERALS_GIT_OVERRIDE_TSTAMP "${GENERALS_GIT_OVERRIDE_TSTAMP:-0}")
-EOF
-else
-    rm -f "${PROJECT_ROOT}/.git-override.cmake"
-fi
+# Fork: .git-override.cmake is part of the repository and reads the release tag from this file
+RELEASE_TAGS_FILE="${PROJECT_ROOT}/.git-release-tags"
+trap 'rm -f "${RELEASE_TAGS_FILE}"' EXIT
+git -C "${PROJECT_ROOT}" tag --points-at HEAD --list "*-bluejanis-*" --sort=-v:refname > "${RELEASE_TAGS_FILE}"
 
 if [[ -n "${NGMP_DEFAULT_HOST:-}" ]] || [[ -n "${NGMP_SERVER_HOST:-}" ]] || [[ -n "${NGMP_SERVER_PORT:-}" ]] || [[ -n "${NGMP_USE_SSL:-}" ]] || [[ -n "${NGMP_WEB_PORTAL_URL:-}" ]] || [[ -n "${NGMP_MOTD_URL:-}" ]]; then
     HOST_VAL="${NGMP_SERVER_HOST:-${NGMP_DEFAULT_HOST:-localhost}}"

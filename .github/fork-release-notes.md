@@ -8,7 +8,7 @@ Unofficial GeneralsX Zero Hour build based on GeneralsX 1.5.0.
 - Loading a saved match no longer stalls when one player loads faster than the others.
 - Shorter window title, and the version and release date in the options menu.
 
-Savegames are tested on Windows over LAN. The online lobby and macOS are not tested yet.
+Savegames are tested on Windows, over LAN and in the online lobby. macOS is not tested yet.
 
 ## Fork features
 
@@ -21,5 +21,6 @@ Savegames are tested on Windows over LAN. The online lobby and macOS are not tes
 
 - Windows x64 — extract `windows-x64-GeneralsXZH.zip` into an existing licensed Zero Hour installation. Keep the executable and bundled DLLs together.
 - macOS Apple Silicon — extract `macos-arm64-GeneralsXZH.zip` and move `GeneralsXZH.app` to Applications.
+- Linux x64 — run `flatpak install --user linux-x86_64-GeneralsXZH.flatpak` and put the Zero Hour game data into `~/GeneralsX/GeneralsZH`. It replaces an installed Flatpak of the original GeneralsX.
 
-Both builds require original Zero Hour game data. Follow the [GeneralsX installation guide](https://github.com/fbraz3/GeneralsX/wiki/How-to-Install-GeneralsX).
+All builds require original Zero Hour game data. Follow the [GeneralsX installation guide](https://github.com/fbraz3/GeneralsX/wiki/How-to-Install-GeneralsX).

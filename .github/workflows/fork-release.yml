@@ -20,8 +20,11 @@ jobs:
   windows:
     uses: ./.github/workflows/build-windows.yml
 
+  linux:
+    uses: ./.github/workflows/build-linux-flatpak.yml
+
   release:
-    needs: [macos, windows]
+    needs: [macos, windows, linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -46,6 +49,13 @@ jobs:
           path: dist
           skip-decompress: true
 
+      - name: Download Linux x64 bundle
+        uses: actions/download-artifact@v8
+        with:
+          name: linux-x86_64-GeneralsXZH.flatpak
+          path: dist
+          skip-decompress: true
+
       - name: Verify and publish release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -53,10 +63,12 @@ jobs:
           set -euo pipefail
           macos=dist/macos-arm64-GeneralsXZH.zip
           windows=dist/windows-x64-GeneralsXZH.zip
+          linux=dist/linux-x86_64-GeneralsXZH.flatpak
           unzip -tq "$macos"
           unzip -tq "$windows"
           unzip -Z1 "$macos" | grep -Fx 'GeneralsXZH.app/Contents/MacOS/GeneralsXZH'
           unzip -Z1 "$windows" | grep -Fx 'GeneralsXZH.exe'
+          head -c 7 "$linux" | grep -Fx 'flatpak'
 
           if gh release view "$GITHUB_REF_NAME" --json isDraft --jq '.isDraft' > release-draft; then
             if [[ $(cat release-draft) == false ]]; then
@@ -67,6 +79,6 @@ jobs:
             gh release create "$GITHUB_REF_NAME" --verify-tag --draft --prerelease \
               --title "GeneralsX $GITHUB_REF_NAME" --notes-file .github/fork-release-notes.md
           fi
-          gh release upload "$GITHUB_REF_NAME" "$macos" "$windows" --clobber
+          gh release upload "$GITHUB_REF_NAME" "$macos" "$windows" "$linux" --clobber
           # Promote a tested build by hand: gh release edit <tag> --prerelease=false --latest
           gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease

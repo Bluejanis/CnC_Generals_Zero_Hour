@@ -5,9 +5,14 @@ set(_fork_git "${GIT_EXECUTABLE}")
 if(NOT _fork_git)
     set(_fork_git git)
 endif()
-execute_process(COMMAND "${_fork_git}" tag --points-at HEAD --list "*-bluejanis-*" --sort=-v:refname
-    WORKING_DIRECTORY "${CMAKE_CURRENT_LIST_DIR}"
-    OUTPUT_VARIABLE GENERALS_GIT_OVERRIDE_RELEASE_NAME OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/.git-release-tags")
+    # Written by build-linux-flatpak.sh, because the Flatpak build runs in a sandbox
+    file(READ "${CMAKE_CURRENT_LIST_DIR}/.git-release-tags" GENERALS_GIT_OVERRIDE_RELEASE_NAME)
+else()
+    execute_process(COMMAND "${_fork_git}" tag --points-at HEAD --list "*-bluejanis-*" --sort=-v:refname
+        WORKING_DIRECTORY "${CMAKE_CURRENT_LIST_DIR}"
+        OUTPUT_VARIABLE GENERALS_GIT_OVERRIDE_RELEASE_NAME OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+endif()
 string(REGEX REPLACE "\n.*" "" GENERALS_GIT_OVERRIDE_RELEASE_NAME "${GENERALS_GIT_OVERRIDE_RELEASE_NAME}")
 if(GENERALS_GIT_OVERRIDE_RELEASE_NAME STREQUAL "")
     set(GENERALS_GIT_OVERRIDE_RELEASE_NAME "1.6.0-bluejanis-dev")
