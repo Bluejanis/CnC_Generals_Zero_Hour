@@ -31,6 +31,7 @@ extern const char GitCommitDate[];
 extern const char GitCommitAuthorName[];
 extern const char GitTag[];
 extern const char GitReleaseName[];
+extern const char GitReleaseDate[];
 extern time_t GitCommitTimeStamp;
 extern bool GitUncommittedChanges;
 extern bool GitHaveInfo;

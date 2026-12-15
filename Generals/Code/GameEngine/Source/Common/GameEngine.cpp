@@ -201,15 +201,14 @@ static void updateWindowTitle()
 	}
 
 #if RTS_GENERALS
-	UnicodeString gameTitle = TheGameText->FETCH_OR_SUBSTITUTE("GUI:Command&ConquerGenerals", L"Command and Conquer Generals");
+	UnicodeString gameTitle = L"C&C Generals";
 #elif RTS_ZEROHOUR
-	UnicodeString gameTitle = TheGameText->FETCH_OR_SUBSTITUTE("GUI:Command&ConquerGenerals", L"Command and Conquer Generals Zero Hour");
+	UnicodeString gameTitle = L"C&C Generals: Zero Hour";
 #endif
 
 	if (!gameTitle.isEmpty())
 	{
 		UnicodeString gameTitleFinal;
-		UnicodeString gameVersion = TheVersion->getUnicodeVersion();
 
 		if (productString.isEmpty())
 		{
@@ -224,8 +223,6 @@ static void updateWindowTitle()
 		if (!title.isEmpty())
 			title.concat(L" ");
 		title.concat(gameTitleFinal.str());
-		title.concat(L" ");
-		title.concat(gameVersion.str());
 	}
 
 	if (!title.isEmpty())

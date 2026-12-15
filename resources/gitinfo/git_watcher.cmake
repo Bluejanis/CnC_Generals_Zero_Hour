@@ -91,6 +91,7 @@ set(_state_variable_names
     GIT_REV_LIST_COUNT
     GIT_TAG
     GIT_RELEASE_NAME
+    GIT_RELEASE_DATE
     # >>>
     # 1. Add the name of the additional git variable you're interested in monitoring
     #    to this list.
@@ -158,6 +159,7 @@ function(GetGitState _working_dir)
         if(DEFINED GENERALS_GIT_OVERRIDE_RELEASE_NAME)
             set(ENV{GIT_RELEASE_NAME} "${GENERALS_GIT_OVERRIDE_RELEASE_NAME}")
         endif()
+        set(ENV{GIT_RELEASE_DATE} "${GENERALS_GIT_OVERRIDE_RELEASE_DATE}")
         return()
     endif()
 
@@ -247,6 +249,7 @@ function(GetGitState _working_dir)
             set(ENV{GIT_TAG} "")
         endif()
         set(ENV{GIT_RELEASE_NAME} "$ENV{GIT_TAG}")
+        set(ENV{GIT_RELEASE_DATE} "")
 
         # >>>
         # 2. Additional git properties can be added here via the
@@ -266,6 +269,7 @@ function(GetGitState _working_dir)
         set(ENV{GIT_REV_LIST_COUNT} "0")
         set(ENV{GIT_TAG} "")
         set(ENV{GIT_RELEASE_NAME} "")
+        set(ENV{GIT_RELEASE_DATE} "")
     endif()
 
 endfunction()
