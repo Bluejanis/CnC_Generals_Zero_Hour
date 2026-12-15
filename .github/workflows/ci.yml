@@ -20,6 +20,8 @@ concurrency:
 jobs:
   detect-changes:
     name: Detect File Changes
+    # GeneralsX @build Bluejanis 14/12/2026 A push to the fork would only fail, its replay tests need assets that the fork has no key for.
+    if: github.repository == 'fbraz3/GeneralsX' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
