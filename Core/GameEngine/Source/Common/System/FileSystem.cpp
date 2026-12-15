@@ -255,7 +255,9 @@ File*		FileSystem::openFile( const Char *filename, Int access, size_t bufferSize
 				if (it != m_fileExist.end())
 				{
 					++it->second.instanceExists;
-					if (it->second.instanceDoesNotExist != ~FileInstance(0))
+					// GeneralsX @bugfix Bluejanis 15/12/2026 Without the cast this compares with an Int, which is never equal. Then the
+					// counter overflows, and a file that was overwritten counts as missing.
+					if (it->second.instanceDoesNotExist != static_cast<FileInstance>(~FileInstance(0)))
 						++it->second.instanceDoesNotExist;
 				}
 				else
@@ -422,6 +424,24 @@ Bool FileSystem::getFileInfo(const AsciiString& filename, FileInfo *fileInfo, Fi
 	}
 
 	return FALSE;
+}
+
+//============================================================================
+// FileSystem::removeFile
+//============================================================================
+void FileSystem::removeFile(const AsciiString& filename)
+{
+	remove(filename.str());
+
+#if ENABLE_FILESYSTEM_EXISTENCE_CACHE
+	Char keyBuffer[_MAX_PATH];
+	const Char* key = getFileExistKey(keyBuffer, ARRAY_SIZE(keyBuffer), filename.str());
+
+	FastCriticalSectionClass::LockClass lock(m_fileExistMutex);
+	FileExistMap::iterator it = m_fileExist.find(FileExistMap::key_type::temporary(key));
+	if (it != m_fileExist.end())
+		m_fileExist.erase(it);
+#endif
 }
 
 //============================================================================
