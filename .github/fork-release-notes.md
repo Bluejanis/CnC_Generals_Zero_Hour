@@ -1,4 +1,4 @@
-Unofficial GeneralsX Zero Hour build based on GeneralsX 1.5.0. Pre-release for testing.
+Unofficial GeneralsX Zero Hour build based on GeneralsX 1.5.0.
 
 ## New in this release
 
