@@ -113,10 +113,20 @@ static void initGadgetsNoSaveQuit()
 
 }
 
+// GeneralsX @feature Bluejanis 15/12/2026 A multiplayer match is not paused, so it can end while the save menu is open.
+static void hideSaveLoadMenu()
+{
+	if (saveLoadMenuLayout)
+		saveLoadMenuLayout->hide(TRUE);
+	saveLoadMenuLayout = nullptr;
+}
+
 // PUBLIC FUNCTIONS ///////////////////////////////////////////////////////////////////////////////
 
 void destroyQuitMenu()
 {
+	hideSaveLoadMenu();
+
   // destroy the quit menu
 	quitConfirmationWindow = nullptr;
 	if(fullQuitMenuLayout)
@@ -272,6 +282,7 @@ void HideQuitMenu()
 	if (quitConfirmationWindow)
 		TheWindowManager->winDestroy(quitConfirmationWindow);
 	quitConfirmationWindow = nullptr;
+	hideSaveLoadMenu();
 	if ( !TheGameLogic->isInMultiplayerGame() )
 			TheGameLogic->setGamePaused(FALSE);
 
@@ -362,7 +373,7 @@ void ToggleQuitMenu()
 		TheMouse->setCursor( Mouse::ARROW );
 
 		TheControlBar->hidePurchaseScience();
-		if ( TheGameLogic->isInMultiplayerGame()  || TheGameLogic->isInReplayGame() )
+		if ( TheGameLogic->isInReplayGame() )
 		{
 			// we don't want to show the save load button.
 			if(!noSaveLoadQuitMenuLayout)
@@ -410,10 +421,10 @@ void ToggleQuitMenu()
 		if ( TheGameLogic->isInMultiplayerGame() || TheGameLogic->isInSkirmishGame() )
 		{
 			buttonRestartWin->winEnable(TRUE);
-			if (TheGameLogic->isInSkirmishGame() == FALSE) {
-				GadgetButtonSetText(buttonRestartWin, TheGameText->fetch("GUI:Surrender"));
-
-			}
+			// GeneralsX @feature Bluejanis 15/12/2026 Both modes use the same menu, so the text of the other mode must go.
+			GadgetButtonSetText(buttonRestartWin, TheGameText->fetch(
+				TheGameLogic->isInSkirmishGame() ? "GUI:RestartGame" : "GUI:Surrender"));
+			GadgetButtonSetText(buttonExitWin, TheGameText->fetch("GUI:Exit"));
 
 			if (TheGameLogic->isInSkirmishGame() == TRUE) {
 				TheGameLogic->setGamePaused(TRUE);
@@ -506,8 +517,9 @@ WindowMsgHandledType QuitMenuSystem( GameWindow *window, UnsignedInt msg,
 //					layoutType = SLLT_LOAD_ONLY;
 
         saveLoadMenuLayout = TheShell->getSaveLoadMenuLayout();
-//				saveLoadMenuLayout->runInit( &layoutType );
-				saveLoadMenuLayout->runInit();
+				// GeneralsX @feature Bluejanis 15/12/2026 A multiplayer save is loaded from a lobby, together with the others.
+				SaveLoadLayoutType layoutType = TheGameLogic->isInMultiplayerGame() ? SLLT_SAVE_ONLY : SLLT_SAVE_AND_LOAD;
+				saveLoadMenuLayout->runInit( &layoutType );
 				saveLoadMenuLayout->hide( FALSE );
 				saveLoadMenuLayout->bringForward();
       }

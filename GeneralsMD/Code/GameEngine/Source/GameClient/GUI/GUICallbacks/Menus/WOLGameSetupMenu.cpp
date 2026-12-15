@@ -32,6 +32,7 @@
 
 #include "Common/GameEngine.h"
 #include "Common/GameState.h"
+#include "Common/MultiplayerSave.h"
 #include "Common/MultiplayerSettings.h"
 #include "Common/OptionPreferences.h"
 #include "GameClient/GameText.h"
@@ -1004,8 +1005,18 @@ static void StartPressed()
 			return;
 		}
 
+		// GeneralsX @feature Bluejanis 15/12/2026 The teams of a saved match come from the save.
+		const Bool isSavedMatch = MultiplayerSave::isSaveFile(TheNGMPGame->getMap());
+		const UnicodeString saveProblem = MultiplayerSave::getStartProblem(*TheNGMPGame);
+		if (!saveProblem.isEmpty())
+		{
+			if (TheNGMPGame->amIHost())
+				GadgetListBoxAddEntryText(listboxGameSetupChat, saveProblem, GameSpyColor[GSCOLOR_DEFAULT], -1, -1);
+			return;
+		}
+
 		// Check for too few players
-		if (playerCount < TheGlobalData->m_netMinPlayers)
+		if (!isSavedMatch && playerCount < TheGlobalData->m_netMinPlayers)
 		{
 			if (TheNGMPGame->amIHost())
 			{
@@ -1034,7 +1045,7 @@ static void StartPressed()
 				}
 			}
 		}
-		if (numRandom + (int)teams.size() < TheGlobalData->m_netMinPlayers)
+		if (!isSavedMatch && numRandom + (int)teams.size() < TheGlobalData->m_netMinPlayers)
 		{
 			if (TheNGMPGame->amIHost())
 			{
@@ -3395,6 +3406,19 @@ WindowMsgHandledType WOLGameSetupMenuSystem( GameWindow *window, UnsignedInt msg
 					}
 					else
 					{
+						// GeneralsX @feature Bluejanis 15/12/2026 A save is not transferred like a map, so do not accept without it.
+						if (pLobbyInterface != nullptr)
+						{
+							const AsciiString mapName = pLobbyInterface->GetCurrentLobby().map_name.c_str();
+							if (MultiplayerSave::isDisplayName(mapName) && (!TheMapCache || !TheMapCache->findMap(mapName)))
+							{
+								const UnicodeString text = TheGameText->FETCH_OR_SUBSTITUTE("GUI:MultiplayerSaveMissing",
+									L"You do not have this save. Copy the save file of the host to your Save folder and reopen the lobby.");
+								GadgetListBoxAddEntryText(listboxGameSetupChat, text, GameSpyColor[GSCOLOR_DEFAULT], -1, -1);
+								break;
+							}
+						}
+
 						if (TheNGMPGame)
 						{
 							GameSlot *localSlot = TheNGMPGame->getSlot(TheNGMPGame->getLocalSlotNum());

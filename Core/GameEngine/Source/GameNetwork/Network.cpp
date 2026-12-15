@@ -121,6 +121,7 @@ public:
 	virtual Bool isStalling() override;
 	virtual void parseUserList( const GameInfo *game ) override;
 	virtual void startGame() override;																			///< Sets the network game frame counter to -1
+	virtual void setStartFrame(UnsignedInt frame) override;
 
 	virtual void sendChat(UnicodeString text, Int playerMask) override;
 	virtual void sendDisconnectChat(UnicodeString text) override;
@@ -201,6 +202,7 @@ protected:
 	ConnectionManager *m_conMgr;																	///< The connection manager object
 
 	UnsignedInt m_lastFrame;																			///< The last game logic frame that was processed.
+	UnsignedInt m_startFrame;																			///< The logic frame on which the local player goes in game.
 
 	NetLocalStatus m_localStatus;															///< My local status as a player in this game.
 
@@ -335,6 +337,7 @@ void Network::init()
 	m_conMgr->init();
 
 	m_lastFrame = 0;
+	m_startFrame = 1;
 	// GeneralsX @feature Codex 22/11/2026 Start all peers with the same one-second command horizon and tick rate.
 	m_frameRate = LOGICFRAMES_PER_SECOND;
 	m_runAhead = clamp<Int>(MIN_RUNAHEAD, m_frameRate, MAX_FRAMES_AHEAD / 2);
@@ -440,6 +443,19 @@ void Network::startGame() {
 }
 
 /**
+ * Move the window of frames that nobody can send commands for from the beginning of a match to the given frame.
+ * The other players must not have sent any frame data yet.
+ */
+void Network::setStartFrame(UnsignedInt frame)
+{
+	m_startFrame = frame;
+	m_lastExecutionFrame = frame + m_runAhead - 2;
+	m_lastFrameCompleted = frame + m_runAhead - 2;
+	m_conMgr->resetFrames();
+	m_conMgr->zeroFrames(frame, m_runAhead - 1);
+}
+
+/**
  * Tell the network which ip address the user has chosen to use.  Well ok, they probably didn't choose
  * it explicitly, but regardless, this is the one we're going to use.
  */
@@ -522,9 +538,9 @@ void Network::updateLogicFrame()
 		if (m_localStatus == NETLOCALSTATUS_PREGAME) {
 			// a sort-of-hack that prevents extraneous frames from being executed before the game actually starts.
 			// Ideally this shouldn't be necessary, but I don't think its hurting anything by being here.
-			if (TheGameLogic->getFrame() == 1) {
+			if (TheGameLogic->getFrame() == m_startFrame) {
 				m_localStatus = NETLOCALSTATUS_INGAME;
-				NetCommandList *netcmdlist = m_conMgr->getFrameCommandList(0); // clear out frame 0 since we skipped it
+				NetCommandList *netcmdlist = m_conMgr->getFrameCommandList(m_startFrame - 1); // clear out frame 0 since we skipped it
 				deleteInstance(netcmdlist);
 			} else {
 				return;

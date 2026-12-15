@@ -36,6 +36,9 @@
 #include "Common/GameEngine.h"
 #include "Common/GlobalData.h"
 #include "Common/MessageStream.h"
+#if RTS_ZEROHOUR
+#include "Common/MultiplayerSave.h"
+#endif
 #include "Common/MultiplayerSettings.h"
 #include "Common/PlayerTemplate.h"
 #include "Common/QuotedPrintable.h"
@@ -200,6 +203,15 @@ void LANAPI::OnGameStartTimer( Int seconds )
 	OnChat(L"SYSTEM", m_localIP, text, LANCHAT_SYSTEM);
 }
 
+static Bool isSavedMatch(const GameInfo &game)
+{
+#if RTS_ZEROHOUR
+	return MultiplayerSave::isSaveFile(game.getMap());
+#else
+	return FALSE;
+#endif
+}
+
 void LANAPI::OnGameStart()
 {
 	//DEBUG_LOG(("Map is '%s', preview is '%s'", m_currentGame->getMap().str(), GetPreviewFromMap(m_currentGame->getMap()).str()));
@@ -215,7 +227,8 @@ void LANAPI::OnGameStart()
 		pref["Color"] = option;
 		if (m_currentGame->amIHost())
     {
-    	pref["Map"] = AsciiStringToQuotedPrintable(m_currentGame->getMap());
+			if (!isSavedMatch(*m_currentGame))
+				pref["Map"] = AsciiStringToQuotedPrintable(m_currentGame->getMap());
       pref.setSuperweaponRestricted( m_currentGame->getSuperweaponRestriction() > 0 );
       pref.setStartingCash( m_currentGame->getStartingCash() );
     }
@@ -237,12 +250,19 @@ void LANAPI::OnGameStart()
 		TheNetwork->setLocalAddress(m_localIP, 8088);
 		TheNetwork->initTransport();
 
+		Bool canLoadSave = TRUE;
+#if RTS_ZEROHOUR
+		// GeneralsX @feature Bluejanis 15/12/2026 The connections are made for the slots of the saved match.
+		if (isSavedMatch(*m_currentGame))
+			canLoadSave = MultiplayerSave::assignSlots(*m_currentGame);
+#endif
+
 		TheNetwork->parseUserList(m_currentGame);
 
 		if (TheGameLogic->isInGame())
 			TheGameLogic->clearGameData();
 
-		Bool filesOk = DoAnyMapTransfers(m_currentGame);
+		Bool filesOk = canLoadSave && DoAnyMapTransfers(m_currentGame);
 
 		// see if we really have the map.  if not, back out.
 		TheMapCache->updateCache();
@@ -267,6 +287,14 @@ void LANAPI::OnGameStart()
 
 		// GeneralsX @bugfix felipebraz 07/11/2026 Keep portable map identity in m_currentGame for protocol integrity, use verified local path for loader pendingFile.
 		m_currentGame->startGame(0);
+
+#if RTS_ZEROHOUR
+		if (isSavedMatch(*m_currentGame))
+		{
+			MultiplayerSave::queueNetworkLoad(mapMeta->m_fileName, GAME_LAN);
+			return;
+		}
+#endif
 
 		// shutdown the top, but do not pop it off the stack
 		//TheShell->hideShell();
@@ -583,7 +611,7 @@ void LANAPI::OnPlayerLeave( UnicodeString player )
 			pref["PlayerTemplate"] = option;
 			option.format("%d", m_currentGame->getLANSlot( m_currentGame->getLocalSlotNum() )->getColor());
 			pref["Color"] = option;
-			if (m_currentGame->amIHost())
+			if (m_currentGame->amIHost() && !isSavedMatch(*m_currentGame))
 				pref["Map"] = AsciiStringToQuotedPrintable(m_currentGame->getMap());
 			pref.write();
 		}

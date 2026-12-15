@@ -169,7 +169,7 @@ void LanMapSelectMenuInit( WindowLayout *layout, void *userData )
 	{
 		if (TheMapCache)
 			TheMapCache->updateCache();
-		populateMapListbox( mapList, usesSystemMapDir, TRUE, TheLAN->GetMyGame()->getMap() );
+		populateMapListbox( mapList, usesSystemMapDir, TRUE, TheLAN->GetMyGame()->getMap(), TRUE );
 	}
 }
 
@@ -331,7 +331,7 @@ WindowMsgHandledType LanMapSelectMenuSystem( GameWindow *window, UnsignedInt msg
 			{
 				if (TheMapCache)
 					TheMapCache->updateCache();
-				populateMapListbox( mapList, FALSE, TRUE, TheLAN->GetMyGame()->getMap() );
+				populateMapListbox( mapList, FALSE, TRUE, TheLAN->GetMyGame()->getMap(), TRUE );
 				LANPreferences pref;
 				pref["UseSystemMapDir"] = "no";
 				pref.write();

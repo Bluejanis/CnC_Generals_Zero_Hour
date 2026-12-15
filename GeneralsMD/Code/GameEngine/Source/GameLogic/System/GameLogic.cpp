@@ -68,6 +68,7 @@ int GeneralsXBrowserShouldHoldMatch(void);
 #include "Common/INI.h"
 #include "Common/LatchRestore.h"
 #include "Common/MapObject.h"
+#include "Common/MultiplayerSave.h"
 #include "Common/MultiplayerSettings.h"
 #include "Common/PerfTimer.h"
 #include "Common/Player.h"
@@ -1221,6 +1222,80 @@ void GameLogic::startNewGame( Bool loadingSaveGame )
 	}
 }
 
+// ------------------------------------------------------------------------------------------------
+/** Tell the other players that we are done loading, and wait until they are done as well */
+// ------------------------------------------------------------------------------------------------
+void GameLogic::waitForOtherPlayers()
+{
+	if(isInMultiplayerGame() && TheNetwork)
+	{
+		TheNetwork->loadProgressComplete();
+		TheNetwork->liteupdate();
+	}
+
+	while(!isProgressComplete())
+	{
+		updateLoadProgress(101); // keep greater then 100
+		testTimeOut();
+		Sleep(100);
+	}
+}
+
+// ------------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------------------
+void GameLogic::finishOnlineLoading()
+{
+#if defined(SAGE_USE_NGMP)
+	// GeneralsX @feature fbraz3 09/09/2026 Stop background ICE keepalive now that loading completed
+	if (TheNGMPGame)
+	{
+		NetworkMesh* pMesh = NGMP_OnlineServicesManager::GetNetworkMesh();
+		if (pMesh)
+		{
+			pMesh->StopLoadingKeepalive();
+		}
+
+		// GeneralsX @feature fbraz3 03/10/2026 Send initial match progress to resolve Random faction immediately
+		NGMP_OnlineServices_StatsInterface* pStats = NGMP_OnlineServicesManager::GetInterface<NGMP_OnlineServices_StatsInterface>();
+		if (pStats)
+		{
+			pStats->SendMatchProgress(true);
+		}
+	}
+#endif
+}
+
+// ------------------------------------------------------------------------------------------------
+// GeneralsX @feature Bluejanis 15/12/2026 Starts a network game after its save was loaded completely.
+// ------------------------------------------------------------------------------------------------
+void GameLogic::startLoadedNetworkGame()
+{
+	TheNetwork->setStartFrame(m_frame);
+
+	try
+	{
+		waitForOtherPlayers();
+	}
+	catch (QuitGameException&)
+	{
+		if (m_quitToDesktopAfterMatch && TheGameEngine)
+			TheGameEngine->setQuitting(TRUE);
+	}
+
+	if (m_loadScreen)
+	{
+		TheMouse->setVisibility(TRUE);
+		finishOnlineLoading();
+		deleteLoadScreen();
+	}
+	TheWritableGlobalData->m_loadScreenRender = FALSE;
+
+	// The save contains the camera of the player who created it. Everybody starts at the own base instead.
+	const Object *commandCenter = ThePlayerList->getLocalPlayer()->findNaturalCommandCenter();
+	if (commandCenter)
+		TheTacticalView->lookAt(commandCenter->getPosition());
+}
+
 void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 {
 
@@ -1230,6 +1305,10 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 	GetPrecisionTimerTicksPerSec(&freq64);
 	GetPrecisionTimer(&startTime64);
 	#endif
+
+	// GeneralsX @feature Bluejanis 15/12/2026 The objects of a save are loaded after this function, so a network game
+	// waits for the other players later, in startLoadedNetworkGame().
+	const Bool isLoadingNetworkGame = loadingSaveGame && MultiplayerSave::isLoadingNetworkGame();
 
 	// reset the frame counter
 	m_frame = 0;
@@ -1483,7 +1562,9 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 			// Add a Side to TheSidesList
 			GameSlot *slot = TheGameInfo->getSlot(i);
 
-			if (!slot || !slot->isHuman())
+			// GeneralsX @feature Bluejanis 15/12/2026 Nobody loads for human players that left before the match was saved.
+			const Bool hasLeftSavedMatch = isLoadingNetworkGame && slot && slot->lastFrameInGame() != 0;
+			if (!slot || !slot->isHuman() || hasLeftSavedMatch)
 			{
 				m_progressComplete[i] = TRUE;
 				lastHeardFrom(i);
@@ -2381,18 +2462,8 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 
 	updateLoadProgress(LOAD_PROGRESS_END);
 
-	if(isInMultiplayerGame() && TheNetwork)
-	{
-		TheNetwork->loadProgressComplete();
-		TheNetwork->liteupdate();
-	}
-
-	while(!isProgressComplete())
-	{
-		updateLoadProgress(101); // keep greater then 100
-		testTimeOut();
-		Sleep(100);
-	}
+	if (!isLoadingNetworkGame)
+		waitForOtherPlayers();
 
 	// if we're in a load game, don't fade yet
 	if(loadingSaveGame == FALSE && TheTransitionHandler != nullptr && m_loadScreen)
@@ -2412,7 +2483,7 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 		}
 	}
 
-	if(m_loadScreen)
+	if(m_loadScreen && !isLoadingNetworkGame)
 	{
 		TheMouse->setVisibility(TRUE);
 
@@ -2424,24 +2495,7 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 		//
 		if( loadingSaveGame == FALSE )
 */
-#if defined(SAGE_USE_NGMP)
-			// GeneralsX @feature fbraz3 09/09/2026 Stop background ICE keepalive now that loading completed
-			if (TheNGMPGame)
-			{
-				NetworkMesh* pMesh = NGMP_OnlineServicesManager::GetNetworkMesh();
-				if (pMesh)
-				{
-					pMesh->StopLoadingKeepalive();
-				}
-
-				// GeneralsX @feature fbraz3 03/10/2026 Send initial match progress to resolve Random faction immediately
-				NGMP_OnlineServices_StatsInterface* pStats = NGMP_OnlineServicesManager::GetInterface<NGMP_OnlineServices_StatsInterface>();
-				if (pStats)
-				{
-					pStats->SendMatchProgress(true);
-				}
-			}
-#endif
+			finishOnlineLoading();
 			deleteLoadScreen();
 #if defined(__EMSCRIPTEN__)
 			fprintf(stderr, "GENERALSX_LOAD_DONE\n");
@@ -2560,7 +2614,8 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 	// Turn off the UI
 	HideControlBar();
 #endif
-	TheWritableGlobalData->m_loadScreenRender = FALSE;	///< mark to resume rendering as normal
+	if (!isLoadingNetworkGame)
+		TheWritableGlobalData->m_loadScreenRender = FALSE;	///< mark to resume rendering as normal
 
 #if defined(SAGE_USE_GAMESPY)
 	// if we're in a gamespy game, mark us as playing

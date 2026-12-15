@@ -96,6 +96,7 @@ set(GAMEENGINE_SRC
 #    Include/Common/ReplaySimulation.h
     Include/Common/Registry.h
     Include/Common/ResourceGatheringManager.h
+    Include/Common/MultiplayerSave.h
     Include/Common/SaveGameSyncTest.h
     Include/Common/Science.h
     Include/Common/ScopedMutex.h
@@ -653,6 +654,7 @@ set(GAMEENGINE_SRC
     Source/Common/System/registry.cpp
     Source/Common/System/SaveGame/GameState.cpp
     Source/Common/System/SaveGame/GameStateMap.cpp
+    Source/Common/System/SaveGame/MultiplayerSave.cpp
     Source/Common/System/SaveGame/SaveGameSyncTest.cpp
 #    Source/Common/System/Snapshot.cpp
     Source/Common/System/StackDump.cpp

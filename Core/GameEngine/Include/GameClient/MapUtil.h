@@ -88,6 +88,10 @@ public:
 	Coord3DList m_supplyPositions;
 	Coord3DList m_techPositions;
 	AsciiString m_fileName;
+
+	// GeneralsX @feature Bluejanis 15/12/2026 Network lobbies offer multiplayer saves like maps.
+	Bool m_isSavedMatch = FALSE;
+	AsciiString m_originalMapName;	///< The map of the saved match, if this is one
 };
 
 // TheSuperHackers @performance xezon 02/11/2025 Simplifies and improves the implementation of MapCache
@@ -123,10 +127,13 @@ private:
 	Bool loadMapsFromDisk(const AsciiString &mapDir, Bool isOfficial, Bool filterByAllowedMaps = FALSE); // returns true if we needed to (re)parse a map
 	Bool addMap(const AsciiString &mapDir, const AsciiString &fname, const AsciiString &lowerFname, FileInfo &fileInfo, Bool isOfficial); ///< returns true if it had to (re)parse the map
 	void writeCacheINI(const AsciiString &mapDir);
+	void updateSavedMatches();
+	void addSavedMatch(const AsciiString &filePath, const AsciiString &key, const FileInfo &fileInfo);
 
 	static const char *const m_mapCacheName;
 
 	MapNameSet m_allowedMaps;
+	std::map<AsciiString, WinTimeStamp> m_singlePlayerSaves;	///< Saves that need no second look until they change
 	Bool m_doCreateStandardMapCacheINI;
 	Bool m_doLoadStandardMapCacheINI;
 	Bool m_doLoadUserMapCacheINI;
@@ -138,8 +145,8 @@ extern TechAndSupplyImages TheSupplyAndTechImageLocations;
 // TheSuperHackers @refactor xezon 28/11/2025 Refactors the map list population implementation
 // by breaking it into smaller pieces to make it more maintainable.
 
-Int populateMapListbox( GameWindow *listbox, Bool useSystemMaps, Bool isMultiplayer, AsciiString mapToSelect = AsciiString::TheEmptyString );		/// Read a list of maps from the run directory and fill in the listbox.  Return the selected index
-Int populateMapListboxNoReset( GameWindow *listbox, Bool useSystemMaps, Bool isMultiplayer, AsciiString mapToSelect = AsciiString::TheEmptyString );		/// Read a list of maps from the run directory and fill in the listbox.  Return the selected index
+Int populateMapListbox( GameWindow *listbox, Bool useSystemMaps, Bool isMultiplayer, AsciiString mapToSelect = AsciiString::TheEmptyString, Bool includeSavedMatches = FALSE );		/// Read a list of maps from the run directory and fill in the listbox.  Return the selected index
+Int populateMapListboxNoReset( GameWindow *listbox, Bool useSystemMaps, Bool isMultiplayer, AsciiString mapToSelect = AsciiString::TheEmptyString, Bool includeSavedMatches = FALSE );		/// Read a list of maps from the run directory and fill in the listbox.  Return the selected index
 Bool isValidMap( AsciiString mapName, Bool isMultiplayer );						/// Validate a map
 Image *getMapPreviewImage( AsciiString mapName );
 AsciiString getDefaultMap( Bool isMultiplayer );											/// Find a valid map

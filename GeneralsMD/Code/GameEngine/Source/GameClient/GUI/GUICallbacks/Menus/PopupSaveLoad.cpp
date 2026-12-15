@@ -50,12 +50,14 @@
 #include "Common/GameEngine.h"
 #include "Common/GameState.h"
 #include "Common/MessageStream.h"
+#include "Common/MultiplayerSave.h"
 #include "GameClient/CampaignManager.h"
 #include "GameClient/GadgetListBox.h"
 #include "GameClient/GadgetTextEntry.h"
 #include "GameClient/GameText.h"
 #include "GameClient/GameWindowManager.h"
 #include "GameClient/GUICallbacks.h"
+#include "GameClient/MessageBox.h"
 #include "GameClient/SaveLoadFeedback.h"
 #include "GameClient/Shell.h"
 #include "GameLogic/GameLogic.h"
@@ -118,7 +120,7 @@ static void updateMenuActions()
 	AvailableGameInfo *selectedGameInfo;
 	selectedGameInfo = (AvailableGameInfo *)GadgetListBoxGetItemData( listboxGames, selected );
 	GameWindow *buttonLoad = TheWindowManager->winGetWindowFromId( nullptr, buttonLoadKey );
-	buttonLoad->winEnable( selectedGameInfo != nullptr );
+	buttonLoad->winEnable( selectedGameInfo != nullptr && currentLayoutType != SLLT_SAVE_ONLY );
 	GameWindow *buttonDelete = TheWindowManager->winGetWindowFromId( nullptr, buttonDeleteKey );
 	buttonDelete->winEnable( selectedGameInfo != nullptr );
 
@@ -170,10 +172,12 @@ void SaveLoadMenuInit( WindowLayout *layout, void *userData )
 	saveDesc = TheWindowManager->winGetWindowFromId( parent, NAMEKEY( "PopupSaveLoad.wnd:SaveDescParent" ) );
 	saveDesc->winHide( TRUE );
 	deleteConfirm = TheWindowManager->winGetWindowFromId( parent, NAMEKEY( "PopupSaveLoad.wnd:DeleteConfirmParent" ) );
+	deleteConfirm->winHide( TRUE );
 	editDesc = TheWindowManager->winGetWindowFromId( parent, NAMEKEY( "PopupSaveLoad.wnd:EntryDesc" ) );
 	// get the listbox that will have the save games in it
 	listboxGames = TheWindowManager->winGetWindowFromId( nullptr, listboxGamesKey );
 	DEBUG_ASSERTCRASH( listboxGames != nullptr, ("SaveLoadMenuInit - Unable to find games listbox") );
+	listboxGames->winEnable( TRUE );
 
 	// populate the listbox with the save games on disk
 	TheGameState->populateSaveGameListbox( listboxGames, currentLayoutType );
@@ -486,12 +490,46 @@ static void setEditDescription( GameWindow *editControl )
 }
 
 //----------------------------------------------------------------------------------------------
+/** Which type of save this menu creates */
+//----------------------------------------------------------------------------------------------
+static SaveFileType getSaveFileType()
+{
+	// GeneralsX @feature Bluejanis 15/12/2026 A network game can only save, but its saves are normal ones.
+	if( currentLayoutType == SLLT_SAVE_AND_LOAD || TheGameLogic->isInMultiplayerGame() )
+		return SAVE_FILE_TYPE_NORMAL;
+	return SAVE_FILE_TYPE_MISSION;
+}
+
+//----------------------------------------------------------------------------------------------
+// GeneralsX @feature Bluejanis 15/12/2026 Explains how to load a save that belongs to several players.
+//----------------------------------------------------------------------------------------------
+static Bool needsMultiplayerLobby( const AsciiString &filename )
+{
+	MultiplayerSaveInfo info;
+	if( !MultiplayerSave::readInfo( filename, info ) || info.getNeededHumanCount() <= 1 )
+		return FALSE;
+
+	MessageBoxOk(
+		TheGameText->FETCH_OR_SUBSTITUTE( "GUI:MultiplayerSaveTitle", L"MULTIPLAYER SAVE" ),
+		TheGameText->FETCH_OR_SUBSTITUTE( "GUI:MultiplayerSaveNeedsLobby",
+			L"This match has several players. To continue it, create a multiplayer game and select this save under \"Unofficial Maps\"." ),
+		nullptr );
+	return TRUE;
+}
+
+//----------------------------------------------------------------------------------------------
 static void processLoadButtonPress(GameWindow *window)
 {
+	if( currentLayoutType == SLLT_SAVE_ONLY )
+		return;
+
 	// get the filename of the selected savegame in the listbox
 	AvailableGameInfo *selectedGameInfo = getSelectedSaveFileInfo( window );
 	if( selectedGameInfo )
 	{
+
+		if( needsMultiplayerLobby( selectedGameInfo->filename ) )
+			return;
 
 		//
 		// if we're in the shell we do not need a confirmation dialog that states we will
@@ -784,11 +822,7 @@ WindowMsgHandledType SaveLoadMenuSystem( GameWindow *window, UnsignedInt msg,
 					// mode it means that the save is a mission save between maps because you can only
 					// save the game between maps and can of course not load one
 					//
-					SaveFileType fileType;
-					if( currentLayoutType == SLLT_SAVE_AND_LOAD )
-						fileType = SAVE_FILE_TYPE_NORMAL;
-					else
-						fileType = SAVE_FILE_TYPE_MISSION;
+					const SaveFileType fileType = getSaveFileType();
 
 					// save the game
 					AsciiString filename;
@@ -847,11 +881,7 @@ WindowMsgHandledType SaveLoadMenuSystem( GameWindow *window, UnsignedInt msg,
 				// mode it means that the save is a mission save between maps because you can only
 				// save the game between maps and can of course not load one
 				//
-				SaveFileType fileType;
-				if( currentLayoutType == SLLT_SAVE_AND_LOAD )
-					fileType = SAVE_FILE_TYPE_NORMAL;
-				else
-					fileType = SAVE_FILE_TYPE_MISSION;
+				const SaveFileType fileType = getSaveFileType();
 
 				// save the game
 				AsciiString filename;

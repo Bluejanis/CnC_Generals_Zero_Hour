@@ -813,6 +813,25 @@ Int parseSyncTestLoad(char *args[], int num)
 	return 1;
 }
 
+Int parseSyncTestNet(char *args[], int num)
+{
+	if (num > 3)
+	{
+		TheWritableGlobalData->m_syncTestNetPlayers = args[1];
+		TheWritableGlobalData->m_syncTestNetMap = args[2];
+		TheWritableGlobalData->m_syncTestFrames = atoi(args[3]);
+		TheWritableGlobalData->m_shellMapOn = FALSE;
+		TheWritableGlobalData->m_playIntro = FALSE;
+		TheWritableGlobalData->m_playSizzle = FALSE;
+
+		// All players of the match can run on one machine.
+		rts::ClientInstance::setMultiInstance(TRUE);
+		rts::ClientInstance::skipPrimaryInstance();
+		return 4;
+	}
+	return 1;
+}
+
 Int parseSyncTestSlot(char *args[], int num)
 {
 	if (num > 1)
@@ -1305,6 +1324,10 @@ static CommandLineParam paramsForStartup[] =
 	{ "-assetPath", parseAssetPath },
 #if RTS_ZEROHOUR
 	{ "-generalsAssetPath", parseGeneralsAssetPath },
+
+	// GeneralsX @feature Bluejanis 15/12/2026 Test multiplayer saves, only with -headless.
+	// -syncTestNet <players> <map or name.sav> <frames>: play a LAN match, for example with the players "Anna@10.0.0.1,ai,Ben@10.0.0.2".
+	{ "-syncTestNet", parseSyncTestNet },
 #endif
 };
 
@@ -1336,9 +1359,9 @@ static CommandLineParam paramsForEngineInit[] =
 
 #if RTS_ZEROHOUR
 	// GeneralsX @feature Bluejanis 14/12/2026 Test multiplayer saves, only with -headless.
-	// -syncTestSave <frame> <name.sav>: write a save while simulating a -replay.
+	// -syncTestSave <frame> <name.sav>: write a save while simulating a -replay or playing with -syncTestNet.
 	// -syncTestLoad <name.sav> <frames>: load a save, run it and print checksums.
-	// -syncTestSlot <slot>: play as this slot (0-7) in the loaded save.
+	// -syncTestSlot <slot>: play as this slot (0-7) in the loaded save, or as this player of -syncTestNet.
 	{ "-syncTestSave", parseSyncTestSave },
 	{ "-syncTestLoad", parseSyncTestLoad },
 	{ "-syncTestSlot", parseSyncTestSlot },

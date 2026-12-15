@@ -41,6 +41,7 @@
 #include "Common/FramePacer.h"
 #include "Common/GameEngine.h"
 #include "Common/GameState.h"
+#include "Common/MultiplayerSave.h"
 #include "Common/SimulationFileProfile.h"
 #include "Common/GameStateMap.h"
 #include "Common/LatchRestore.h"
@@ -68,6 +69,7 @@
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/SidesList.h"
 #include "GameLogic/TerrainLogic.h"
+#include "GameNetwork/NetworkInterface.h"
 
 
 // PUBLIC DATA ////////////////////////////////////////////////////////////////////////////////////
@@ -301,23 +303,24 @@ UnicodeString getUnicodeTimeBuffer(SYSTEMTIME timeVal)
 }
 
 // ------------------------------------------------------------------------------------------------
-// GeneralsX @feature Bluejanis 14/12/2026 Saves the logic random state, so that all machines that load the same
-// multiplayer save continue with the same random numbers.
+// GeneralsX @feature Bluejanis 14/12/2026 Saves what all machines that load the same multiplayer save need besides the
+// normal save data: the logic random state, and for the lobby the players of the match.
 // ------------------------------------------------------------------------------------------------
-#define LOGIC_RANDOM_BLOCK_STRING "CHUNK_LogicRandom"
+#define MULTIPLAYER_MATCH_BLOCK_STRING "CHUNK_MultiplayerMatch"
 
-class LogicRandomSnapshot : public Snapshot
+class MultiplayerMatchSnapshot : public Snapshot
 {
 public:
-	LogicRandomSnapshot() : m_isLoaded(FALSE) { memset(&m_state, 0, sizeof(m_state)); }
+	MultiplayerMatchSnapshot() : m_isLoaded(FALSE) { memset(&m_randomState, 0, sizeof(m_randomState)); }
 
 	void clear() { m_isLoaded = FALSE; }
+	const MultiplayerSaveInfo &getInfo() const { return m_info; }
 
 	// Loading itself draws logic random numbers, so the state is applied a second time after everything else was loaded.
 	void applyLoadedState()
 	{
 		if (m_isLoaded)
-			SetGameLogicRandomState(m_state);
+			SetGameLogicRandomState(m_randomState);
 		m_isLoaded = FALSE;
 	}
 
@@ -330,28 +333,62 @@ protected:
 		xfer->xferVersion(&version, currentVersion);
 
 		if (xfer->getXferMode() == XFER_SAVE)
-			GetGameLogicRandomState(m_state);
+		{
+			GetGameLogicRandomState(m_randomState);
+			fillInfoFromMatch();
+		}
 
-		for (Int i = 0; i < ARRAY_SIZE(m_state.seed); ++i)
-			xfer->xferUnsignedInt(&m_state.seed[i]);
-		xfer->xferUnsignedInt(&m_state.baseSeed);
+		xfer->xferAsciiString(&m_info.mapName);
+		for (Int i = 0; i < MAX_SLOTS; ++i)
+		{
+			MultiplayerSaveInfo::Slot &slot = m_info.slots[i];
+			Int state = slot.state;
+			xfer->xferInt(&state);
+			slot.state = static_cast<SlotState>(state);
+			xfer->xferUnicodeString(&slot.name);
+			xfer->xferBool(&slot.isConnected);
+		}
 
-		if (xfer->getXferMode() == XFER_LOAD)
+		for (Int i = 0; i < ARRAY_SIZE(m_randomState.seed); ++i)
+			xfer->xferUnsignedInt(&m_randomState.seed[i]);
+		xfer->xferUnsignedInt(&m_randomState.baseSeed);
+
+		const Bool isOnlyReadingInfo = BitIsSet(xfer->getOptions(), XO_NO_POST_PROCESSING);
+		if (xfer->getXferMode() == XFER_LOAD && !isOnlyReadingInfo)
 		{
 			// Newly created objects draw logic random numbers for values that are not saved, for example the time of a
 			// turret's next idle scan. They must draw the same numbers on all machines.
-			SetGameLogicRandomState(m_state);
+			SetGameLogicRandomState(m_randomState);
 			m_isLoaded = TRUE;
 		}
 	}
 	virtual void loadPostProcess() override { }
 
 private:
-	GameLogicRandomState m_state;
+	void fillInfoFromMatch()
+	{
+		const AsciiString &mapName = TheGlobalData->m_mapName;
+		const Bool isOriginalMap = !TheGameState->isInSaveDirectory(mapName);
+		m_info.mapName = TheGameState->realMapPathToPortableMapPath(isOriginalMap ? mapName : TheGameState->getPristineMapName());
+
+		const GameMode gameMode = TheGameLogic->getGameMode();
+		const Bool isNetworkGame = gameMode == GAME_LAN || gameMode == GAME_INTERNET;
+		for (Int i = 0; i < MAX_SLOTS; ++i)
+		{
+			const GameSlot *slot = TheGameInfo->getConstSlot(i);
+			m_info.slots[i].state = slot->getState();
+			m_info.slots[i].name = slot->getName();
+			m_info.slots[i].isConnected = !isNetworkGame || i == TheGameInfo->getLocalSlotNum() ||
+				(TheNetwork != nullptr && TheNetwork->isPlayerConnected(i));
+		}
+	}
+
+	MultiplayerSaveInfo m_info;
+	GameLogicRandomState m_randomState;
 	Bool m_isLoaded;
 };
 
-static LogicRandomSnapshot s_logicRandomSnapshot;
+static MultiplayerMatchSnapshot s_multiplayerMatchSnapshot;
 
 // ------------------------------------------------------------------------------------------------
 GameState::GameState()
@@ -388,7 +425,7 @@ void GameState::init()
 	// add all the snapshot objects to our list of data blocks for save game files
 	addSnapshotBlock( GAME_STATE_BLOCK_STRING,				TheGameState,							SNAPSHOT_SAVELOAD );
 	addSnapshotBlock( CAMPAIGN_BLOCK_STRING,					TheCampaignManager,				SNAPSHOT_SAVELOAD );
-	addSnapshotBlock( LOGIC_RANDOM_BLOCK_STRING,			&s_logicRandomSnapshot,		SNAPSHOT_SAVELOAD );	// before all blocks that create objects
+	addSnapshotBlock( MULTIPLAYER_MATCH_BLOCK_STRING,			&s_multiplayerMatchSnapshot,		SNAPSHOT_SAVELOAD );	// before all blocks that create objects
 	addSnapshotBlock( "CHUNK_GameStateMap",						TheGameStateMap,					SNAPSHOT_SAVELOAD );
 	addSnapshotBlock( "CHUNK_TerrainLogic",						TheTerrainLogic,					SNAPSHOT_SAVELOAD );
 	addSnapshotBlock( "CHUNK_TeamFactory",						TheTeamFactory,						SNAPSHOT_SAVELOAD );
@@ -644,6 +681,16 @@ SaveResult GameState::saveGame( AsciiString filename, UnicodeString desc,
 													SaveFileType saveType, SnapshotType which )
 {
 
+	// GeneralsX @feature Bluejanis 15/12/2026 Players copy multiplayer saves to each other, so the number of a normal
+	// save could already be taken on the other machine.
+	if( filename.isEmpty() && isSavingMultiplayerGame() )
+	{
+		SYSTEMTIME now;
+		GetLocalTime( &now );
+		filename.format( "multiplayer_%04d-%02d-%02d_%02d-%02d-%02d%s", now.wYear, now.wMonth, now.wDay,
+			now.wHour, now.wMinute, now.wSecond, SAVE_GAME_EXTENSION );
+	}
+
 	// if there is no filename, this is a new file being created, find an appropriate filename
 	if( filename.isEmpty() )
 		filename = findNextSaveFilename( desc );
@@ -766,7 +813,7 @@ SaveCode GameState::loadGame( AvailableGameInfo gameInfo )
 	// clear out the game engine
 	TheGameEngine->reset();
 
-	s_logicRandomSnapshot.clear();
+	s_multiplayerMatchSnapshot.clear();
 
 	// lock creation of new ghost objects
 	TheGhostObjectManager->saveLockGhostObjects( TRUE );
@@ -837,7 +884,7 @@ SaveCode GameState::loadGame( AvailableGameInfo gameInfo )
 		error = TRUE;
 	}
 
-	s_logicRandomSnapshot.applyLoadedState();
+	s_multiplayerMatchSnapshot.applyLoadedState();
 
 	// GeneralsX @bugfix Moortu 02/11/2026 Re-evaluate the logic time scale after the engine reset (#334)
 	// TheGameEngine->reset() runs ScriptEngine::reset(), which restores the global render FPS limit
@@ -1332,6 +1379,65 @@ void GameState::getSaveGameInfoFromFile( AsciiString filename, SaveGameInfo *sav
 }
 
 // ------------------------------------------------------------------------------------------------
+/** Returns FALSE if the file cannot be read or is not a multiplayer save */
+// ------------------------------------------------------------------------------------------------
+Bool GameState::getMultiplayerSaveInfoFromFile( const AsciiString& filename, MultiplayerSaveInfo& info )
+{
+	XferLoad xferLoad;
+	try
+	{
+		xferLoad.open( getSaveGamePathForRead( filename ) );
+	}
+	catch( ... )
+	{
+		return FALSE;
+	}
+	xferLoad.setOptions( XO_NO_POST_PROCESSING );
+
+	Bool isFound = FALSE;
+	try
+	{
+		GameState gameState;
+		AsciiString token;
+		xferLoad.xferAsciiString( &token );
+		while( !isFound && token.compareNoCase( SAVE_FILE_EOF ) != 0 )
+		{
+			const Int blockSize = xferLoad.beginBlock();
+			if( token.compareNoCase( GAME_STATE_BLOCK_STRING ) == 0 )
+			{
+				xferLoad.xferSnapshot( &gameState );
+			}
+			else if( token.compareNoCase( MULTIPLAYER_MATCH_BLOCK_STRING ) == 0 )
+			{
+				MultiplayerMatchSnapshot snapshot;
+				xferLoad.xferSnapshot( &snapshot );
+				info = snapshot.getInfo();
+				info.description = gameState.getSaveGameInfo()->description;
+				isFound = TRUE;
+			}
+			else if( token.compareNoCase( CAMPAIGN_BLOCK_STRING ) == 0 )
+			{
+				xferLoad.skip( blockSize );
+			}
+			else
+			{
+				// the block is always in front of the large ones
+				break;
+			}
+			xferLoad.endBlock();
+			if( !isFound )
+				xferLoad.xferAsciiString( &token );
+		}
+	}
+	catch( ... )
+	{
+		isFound = FALSE;
+	}
+	xferLoad.close();
+	return isFound;
+}
+
+// ------------------------------------------------------------------------------------------------
 /** Create game info and add to available list */
 // ------------------------------------------------------------------------------------------------
 static void addGameToAvailableList( AsciiString filename, void *userData )
@@ -1694,7 +1800,7 @@ void GameState::xferSaveData( Xfer *xfer, SnapshotType which )
 			DEBUG_LOG(("Looking at block '%s'", blockName.str()));
 
 			// single player saves keep drawing new random numbers after each load
-			if( blockInfo->snapshot == &s_logicRandomSnapshot && !isSavingMultiplayerGame() )
+			if( blockInfo->snapshot == &s_multiplayerMatchSnapshot && !isSavingMultiplayerGame() )
 				continue;
 
 			//

@@ -3,6 +3,7 @@
 #include "GameNetwork/GeneralsOnline/NGMP_Helpers.h"
 #include "GameNetwork/GeneralsOnline/NextGenTransport.h"
 #include "GameLogic/VictoryConditions.h"
+#include "Common/MultiplayerSave.h"
 #include "Common/PlayerList.h"
 #include "Common/Player.h"
 #include "GameLogic/GameLogic.h"
@@ -65,7 +66,9 @@ void NGMPGame::SyncWithLobby(LobbyEntry& lobby)
 	if (TheMapCache)
 	{
 		TheMapCache->updateCache();
-		const MapMetaData *pMap = TheMapCache->findMap(lobby.map_path.c_str());
+		// GeneralsX @feature Bluejanis 15/12/2026 Different saves can have the same file name, but not the same display name.
+		const Bool isSavedMatch = MultiplayerSave::isDisplayName(lobby.map_name.c_str());
+		const MapMetaData *pMap = isSavedMatch ? nullptr : TheMapCache->findMap(lobby.map_path.c_str());
 		if (!pMap && !lobby.map_name.empty())
 		{
 			pMap = TheMapCache->findMap(lobby.map_name.c_str());
@@ -308,6 +311,10 @@ void NGMPGame::launchGame(void)
 	NextGenTransport* pTransport = new NextGenTransport;
 	pTransport->init(getLocalIP(), 8888);
 	TheNetwork->attachTransport(pTransport);
+
+	// GeneralsX @feature Bluejanis 15/12/2026 The connections are made for the slots of the saved match.
+	const Bool isSavedMatch = MultiplayerSave::isSaveFile(getMap());
+	const Bool canLoadSave = !isSavedMatch || MultiplayerSave::assignSlots(*this);
 	TheNetwork->parseUserList(this);
 
 	if (TheGameLogic->isInGame()) {
@@ -321,7 +328,7 @@ void NGMPGame::launchGame(void)
 		pMap = TheMapCache->findMap(getFileName(getMap().str()));
 	}
 
-	if (pMap == NULL)
+	if (pMap == NULL || !canLoadSave)
 	{
 		fprintf(stderr, "[NGMP] launchGame: Map '%s' not found locally\n", getMap().str());
 		fflush(stderr);
@@ -349,12 +356,19 @@ void NGMPGame::launchGame(void)
 			1.0f);
 	}
 
-	TheWritableGlobalData->m_pendingFile = getMap();
+	if (isSavedMatch)
+	{
+		MultiplayerSave::queueNetworkLoad(getMap(), GAME_INTERNET);
+	}
+	else
+	{
+		TheWritableGlobalData->m_pendingFile = getMap();
 
-	GameMessage* msg = TheMessageStream->appendMessage(GameMessage::MSG_NEW_GAME);
-	msg->appendIntegerArgument(GAME_INTERNET);
+		GameMessage* msg = TheMessageStream->appendMessage(GameMessage::MSG_NEW_GAME);
+		msg->appendIntegerArgument(GAME_INTERNET);
 
-	InitRandom(getSeed());
+		InitRandom(getSeed());
+	}
 
 	NGMP_OnlineServices_LobbyInterface* pLobbyInterface = NGMP_OnlineServicesManager::GetInterface<NGMP_OnlineServices_LobbyInterface>();
 	if (pLobbyInterface != nullptr)

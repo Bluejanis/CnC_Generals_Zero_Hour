@@ -50,6 +50,7 @@
 #include "Common/GlobalData.h"
 #include "Common/PerfTimer.h"
 #include "Common/RandomValue.h"
+#include "Common/MultiplayerSave.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/ModuleFactory.h"
 #include "Common/Debug.h"
@@ -1034,6 +1035,9 @@ void GameEngine::update()
 			TheAudio->UPDATE();
 			TheGameClient->UPDATE();
 			TheMessageStream->propagateMessages();
+
+			// GeneralsX @feature Bluejanis 15/12/2026 Continue a saved match that was started in a lobby.
+			MultiplayerSave::loadQueuedNetworkGame();
 
 			if (TheNetwork != nullptr)
 			{

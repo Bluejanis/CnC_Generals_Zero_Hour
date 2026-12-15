@@ -32,6 +32,7 @@
 
 #include "Common/PlayerTemplate.h"
 #include "Common/GameEngine.h"
+#include "Common/MultiplayerSave.h"
 #include "Common/UserPreferences.h"
 #include "Common/QuotedPrintable.h"
 #include "GameClient/AnimateWindowManager.h"
@@ -277,8 +278,18 @@ void StartPressed()
 		return;
 	}
 
+	// GeneralsX @feature Bluejanis 15/12/2026 The teams of a saved match come from the save.
+	const Bool isSavedMatch = MultiplayerSave::isSaveFile(myGame->getMap());
+	const UnicodeString saveProblem = MultiplayerSave::getStartProblem(*myGame);
+	if (!saveProblem.isEmpty())
+	{
+		if (TheLAN->AmIHost())
+			TheLAN->OnChat(L"SYSTEM", TheLAN->GetLocalIP(), saveProblem, LANAPI::LANCHAT_SYSTEM);
+		return;
+	}
+
 	// Check for too few players
-	if (numUsers < TheGlobalData->m_netMinPlayers)
+	if (!isSavedMatch && numUsers < TheGlobalData->m_netMinPlayers)
 	{
 		if (TheLAN->AmIHost())
 		{
@@ -307,7 +318,7 @@ void StartPressed()
 			}
 		}
 	}
-	if (numRandom + teams.size() < TheGlobalData->m_netMinPlayers)
+	if (!isSavedMatch && numRandom + teams.size() < TheGlobalData->m_netMinPlayers)
 	{
 		if (TheLAN->AmIHost())
 		{
@@ -318,7 +329,7 @@ void StartPressed()
 		return;
 	}
 
-	if (numRandom + teams.size() < 2)
+	if (!isSavedMatch && numRandom + teams.size() < 2)
 	{
 		UnicodeString text;
 		text.format(TheGameText->fetch("GUI:SandboxMode"));

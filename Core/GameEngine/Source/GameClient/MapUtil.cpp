@@ -66,6 +66,9 @@ static std::set<std::string> s_failedMapLookups;
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/FPUControl.h"
 #include "GameNetwork/GameInfo.h"
+#if RTS_ZEROHOUR
+#include "Common/MultiplayerSave.h"
+#endif
 #include "GameNetwork/NetworkDefs.h"
 
 
@@ -476,6 +479,111 @@ void MapCache::updateCache()
 		loadMapsFromMapCacheINI(mapDir);
 		m_doLoadStandardMapCacheINI = FALSE;
 	}
+
+	updateSavedMatches();
+}
+
+// GeneralsX @feature Bluejanis 15/12/2026 Keeps the multiplayer saves in the map cache up to date.
+void MapCache::updateSavedMatches()
+{
+#if RTS_ZEROHOUR
+	if (!TheGameState)
+		return;
+
+	for (MapCache::iterator it = begin(); it != end(); ++it)
+	{
+		if (it->second.m_isSavedMatch)
+			it->second.m_doesExist = FALSE;
+	}
+
+	FilenameList filePaths;
+	TheFileSystem->getFileListInDirectory(TheGameState->getSaveDirectory(), "*.sav", filePaths, FALSE);
+
+	for (FilenameListIter pathIt = filePaths.begin(); pathIt != filePaths.end(); ++pathIt)
+	{
+		FileInfo fileInfo;
+		if (!TheFileSystem->getFileInfo(*pathIt, &fileInfo))
+			continue;
+
+		AsciiString key = FileSystem::normalizePathSeparators(*pathIt);
+		key.toLower();
+		addSavedMatch(*pathIt, key, fileInfo);
+	}
+
+	for (MapCache::iterator it = begin(); it != end();)
+	{
+		MapCache::iterator current = it++;
+		if (current->second.m_isSavedMatch && !current->second.m_doesExist)
+			erase(current);
+	}
+#endif
+}
+
+void MapCache::addSavedMatch(const AsciiString &filePath, const AsciiString &key, const FileInfo &fileInfo)
+{
+#if RTS_ZEROHOUR
+	WinTimeStamp timestamp;
+	timestamp.m_lowTimeStamp = fileInfo.timestampLow;
+	timestamp.m_highTimeStamp = fileInfo.timestampHigh;
+	auto isSameTime = [&timestamp](const WinTimeStamp &other) {
+		return other.m_lowTimeStamp == timestamp.m_lowTimeStamp && other.m_highTimeStamp == timestamp.m_highTimeStamp;
+	};
+
+	const MapCache::iterator known = find(key);
+	if (known != end() && known->second.m_filesize == fileInfo.sizeLow && isSameTime(known->second.m_timestamp))
+	{
+		known->second.m_doesExist = TRUE;
+		return;
+	}
+
+	const std::map<AsciiString, WinTimeStamp>::const_iterator singlePlayerSave = m_singlePlayerSaves.find(key);
+	if (singlePlayerSave != m_singlePlayerSaves.end() && isSameTime(singlePlayerSave->second))
+		return;
+
+	MultiplayerSaveInfo info;
+	if (!MultiplayerSave::readInfo(filePath, info))
+	{
+		m_singlePlayerSaves[key] = timestamp;
+		return;
+	}
+
+	MapMetaData md;
+	const AsciiString originalMapPath = TheGameState->portableMapPathToRealMapPath(info.mapName);
+	const MapMetaData *originalMap = findMap(originalMapPath);
+	if (originalMap)
+	{
+		md = *originalMap;
+	}
+	else
+	{
+		// The save contains the map, so it can be loaded without the original. The lobby only needs some start positions.
+		md.m_extent.lo.zero();
+		md.m_extent.hi.set(1000.0f, 1000.0f, 0.0f);
+		for (Int i = 0; i < MAX_SLOTS; ++i)
+		{
+			AsciiString waypointName;
+			waypointName.format("Player_%d_Start", i + 1);
+			Coord3D position;
+			position.set(100.0f + 100.0f * i, 500.0f, 0.0f);
+			md.m_waypoints[waypointName] = position;
+		}
+		md.m_waypoints.m_numStartSpots = MAX_SLOTS;
+	}
+
+	md.m_isSavedMatch = TRUE;
+	md.m_originalMapName = originalMapPath;
+	md.m_fileName = filePath;
+	md.m_nameLookupTag.clear();
+	md.m_numPlayers = info.getPlayerCount();
+	md.m_isMultiplayer = TRUE;
+	md.m_isOfficial = FALSE;
+	md.m_doesExist = TRUE;
+	md.m_filesize = fileInfo.sizeLow;
+	md.m_timestamp = timestamp;
+	md.m_CRC = calcCRC(filePath);
+	md.m_displayName = MultiplayerSave::getDisplayName(info, md.m_CRC);
+	(*this)[key] = md;
+#endif
 }
 
 void MapCache::prepareUnseenMaps( const AsciiString &mapDir )
@@ -789,6 +897,7 @@ struct MapListBoxData
 		, mapToSelect()
 		, selectionIndex(0) // always select *something*
 		, isMultiplayer(false)
+		, includeSavedMatches(false)
 	{
 	}
 
@@ -806,6 +915,7 @@ struct MapListBoxData
 	AsciiString mapToSelect;
 	Int selectionIndex;
 	Bool isMultiplayer;
+	Bool includeSavedMatches;
 	std::vector<AsciiString> extraMapDirs;
 };
 
@@ -817,7 +927,7 @@ static Bool addMapToMapListbox(
 	const MapMetaData& mapMetaData)
 {
 	// GeneralsX @bugfix fbraz3 23/11/2026 Include extra platform user map directories (e.g. Documents/Maps) in custom-map filtering
-	Bool matchesDir = mapName.startsWithNoCase(mapDir.str());
+	Bool matchesDir = mapName.startsWithNoCase(mapDir.str()) || (mapMetaData.m_isSavedMatch && lbData.includeSavedMatches);
 	if (!matchesDir)
 	{
 		for (const auto& extraDir : lbData.extraMapDirs)
@@ -960,7 +1070,7 @@ static Bool addMapCollectionToMapListbox(
 //-------------------------------------------------------------------------------------------------
 /** Load the listbox with all the map files available to play */
 //-------------------------------------------------------------------------------------------------
-Int populateMapListboxNoReset( GameWindow *listbox, Bool useSystemMaps, Bool isMultiplayer, AsciiString mapToSelect )
+Int populateMapListboxNoReset( GameWindow *listbox, Bool useSystemMaps, Bool isMultiplayer, AsciiString mapToSelect, Bool includeSavedMatches )
 {
 	if(!TheMapCache)
 		return -1;
@@ -1004,6 +1114,7 @@ Int populateMapListboxNoReset( GameWindow *listbox, Bool useSystemMaps, Bool isM
 			extraDir.toLower();
 			lbData.extraMapDirs.push_back(extraDir);
 		}
+		lbData.includeSavedMatches = includeSavedMatches;
 	}
 	mapDir.toLower();
 
@@ -1049,7 +1160,7 @@ Int populateMapListboxNoReset( GameWindow *listbox, Bool useSystemMaps, Bool isM
 //-------------------------------------------------------------------------------------------------
 /** Load the listbox with all the map files available to play */
 //-------------------------------------------------------------------------------------------------
-Int populateMapListbox( GameWindow *listbox, Bool useSystemMaps, Bool isMultiplayer, AsciiString mapToSelect )
+Int populateMapListbox( GameWindow *listbox, Bool useSystemMaps, Bool isMultiplayer, AsciiString mapToSelect, Bool includeSavedMatches )
 {
 	if(!TheMapCache)
 		return -1;
@@ -1060,7 +1171,7 @@ Int populateMapListbox( GameWindow *listbox, Bool useSystemMaps, Bool isMultipla
 	// reset the listbox content
 	GadgetListBoxReset( listbox );
 
-	return populateMapListboxNoReset( listbox, useSystemMaps, isMultiplayer, mapToSelect );
+	return populateMapListboxNoReset( listbox, useSystemMaps, isMultiplayer, mapToSelect, includeSavedMatches );
 }
 
 
@@ -1090,7 +1201,7 @@ AsciiString getDefaultMap( Bool isMultiplayer )
 	MapCache::iterator it = TheMapCache->begin();
 	for (; it != TheMapCache->end(); ++it)
 	{
-		if (isMultiplayer == it->second.m_isMultiplayer)
+		if (isMultiplayer == it->second.m_isMultiplayer && !it->second.m_isSavedMatch)
 		{
 			return it->first;
 		}
@@ -1302,6 +1413,14 @@ Image *getMapPreviewImage( AsciiString mapName )
 	if(!TheGlobalData)
 		return nullptr;
 	DEBUG_LOG(("%s Map Name", mapName.str()));
+
+	if (TheMapCache)
+	{
+		const MapMetaData *mapData = TheMapCache->findMap(mapName);
+		if (mapData && mapData->m_isSavedMatch && !mapData->m_originalMapName.isEmpty())
+			mapName = mapData->m_originalMapName;
+	}
+
 	AsciiString tgaName = mapName;
 	AsciiString name;
 	AsciiString tempName;

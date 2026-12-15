@@ -63,6 +63,9 @@ public:
 	virtual Bool isStalling() = 0;
 	virtual void parseUserList( const GameInfo *game ) = 0;						///< Parse a userlist, creating connections
 	virtual void startGame() = 0;																	///< Sets the network game frame counter to -1
+
+	// GeneralsX @feature Bluejanis 15/12/2026 A match that continues from a save does not start on frame 0.
+	virtual void setStartFrame(UnsignedInt frame) = 0;					///< Call on all machines before loadProgressComplete()
 	virtual UnsignedInt getRunAhead() = 0;												///< Get the current RunAhead value
 	virtual UnsignedInt getBufferedFramesAvailable() = 0;
 	virtual UnsignedInt getFrameRate() = 0;												///< Get the current allowed frame rate.

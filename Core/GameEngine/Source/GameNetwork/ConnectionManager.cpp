@@ -431,6 +431,15 @@ void ConnectionManager::attachTransport(Transport *transport) {
 	m_transport = transport;
 }
 
+void ConnectionManager::resetFrames()
+{
+	for (Int i = 0; i < MAX_SLOTS; ++i) {
+		if (m_frameData[i] != nullptr) {
+			m_frameData[i]->reset();
+		}
+	}
+}
+
 /**
  * zero out the command counts for the given frames.  Presently this is used for
  * the start of a game since there won't be any commands for the first few frames due to runahead.
@@ -2071,6 +2080,11 @@ void ConnectionManager::parseUserList(const GameInfo *game)
 
 		}
 	}
+
+	// GeneralsX @feature Bluejanis 15/12/2026 Slot 0 can be empty when a saved match continues without its former host.
+	if (numUsers > 0)
+		m_packetRouterSlot = m_packetRouterFallback[0];
+
 #ifdef MEMORYPOOL_DEBUG
 	TheMemoryPoolFactory->debugSetInitFillerIndex(m_localSlot);
 #endif

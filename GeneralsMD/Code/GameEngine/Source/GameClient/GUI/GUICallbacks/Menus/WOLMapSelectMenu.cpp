@@ -201,7 +201,7 @@ void WOLMapSelectMenuInit( WindowLayout *layout, void *userData )
 				GadgetListBoxSetListLength(mapList, TheMapCache->size());
 			}
 		}
-		populateMapListbox( mapList, usesSystemMapDir, TRUE, TheNGMPGame ? TheNGMPGame->getMap() : getDefaultMap(TRUE) );
+		populateMapListbox( mapList, usesSystemMapDir, TRUE, TheNGMPGame ? TheNGMPGame->getMap() : getDefaultMap(TRUE), TRUE );
 	}
 
 }
@@ -436,7 +436,7 @@ WindowMsgHandledType WOLMapSelectMenuSystem( GameWindow *window, UnsignedInt msg
 						GadgetListBoxSetListLength(mapList, TheMapCache->size());
 					}
 				}
-				populateMapListbox( mapList, FALSE, TRUE, TheNGMPGame ? TheNGMPGame->getMap() : getDefaultMap(TRUE) );
+				populateMapListbox( mapList, FALSE, TRUE, TheNGMPGame ? TheNGMPGame->getMap() : getDefaultMap(TRUE), TRUE );
 				CustomMatchPreferences pref;
 				pref.setUsesSystemMapDir(FALSE);
 				pref.write();

@@ -428,7 +428,9 @@ public:
 	UnsignedInt m_syncTestSaveFrame;	///< Frame of the simulated replay at which to write the save, or 0 for none
 	AsciiString m_syncTestSaveName;		///< Save file to write during the simulated replay
 	AsciiString m_syncTestLoadName;		///< Save file to load and run while printing checksums
-	UnsignedInt m_syncTestFrames;			///< Number of logic frames to run the loaded save for
+	UnsignedInt m_syncTestFrames;			///< Number of logic frames to run the loaded save or the network game for
+	AsciiString m_syncTestNetPlayers;	///< Players of the network game to play
+	AsciiString m_syncTestNetMap;			///< Map or save of the network game to play
 	Int m_syncTestLocalSlot;					///< Slot to play as in the loaded save, or -1 for the slot that saved
 
 	Int m_maxParticleCount;						///< maximum number of particles that can exist

@@ -39,6 +39,9 @@
 #include "Common/Xfer.h"
 #include "GameNetwork/FileTransfer.h"
 #include "GameNetwork/GameInfo.h"
+#if RTS_ZEROHOUR
+#include "Common/MultiplayerSave.h"
+#endif
 #include "GameNetwork/GameSpy/ThreadUtils.h"
 #include "GameNetwork/GameSpy/StagingRoomGameInfo.h"
 #include "GameNetwork/LANAPI.h"						// for testing packet size
@@ -981,6 +984,14 @@ static AsciiString buildGameInfoAsciiString(const GameInfo& game, const AsciiStr
 	AsciiString mapName = game.getMap();
 	mapName = TheGameState->realMapPathToPortableMapPath(mapName);
 	AsciiString newMapName;
+#if RTS_ZEROHOUR
+	// GeneralsX @feature Bluejanis 15/12/2026 A multiplayer save has no folder of its own, so it needs its file name.
+	if (MultiplayerSave::isPortableSavePath(mapName))
+	{
+		newMapName = mapName;
+	}
+	else
+#endif
 	if (!mapName.isEmpty())
 	{
 		AsciiString token;
@@ -1260,6 +1271,11 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options, Int simulat
 			legacyPortableMapPath.concat(token);
 			legacyPortableMapPath.concat('.');
 			legacyPortableMapPath.concat(TheMapCache->getMapExtension());
+
+#if RTS_ZEROHOUR
+			if (MultiplayerSave::isPortableSavePath(portableMapPath))
+				legacyPortableMapPath = portableMapPath;
+#endif
 
 			AsciiString realMapName = TheGameState->portableMapPathToRealMapPath(legacyPortableMapPath);
 

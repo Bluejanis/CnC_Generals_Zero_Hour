@@ -48,6 +48,7 @@
 #include "Common/DataChunk.h"
 #include "Common/GameState.h"
 #include "Common/GlobalData.h"
+#include "Common/MultiplayerSave.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/PlayerTemplate.h"
@@ -500,6 +501,10 @@ void PlayerList::xfer( Xfer *xfer )
 void PlayerList::loadPostProcess()
 {
     std::fill(m_slotIndices, m_slotIndices + ARRAY_SIZE(m_slotIndices), 255);
+
+	// GeneralsX @feature Bluejanis 15/12/2026 The network finds the players of a match by their slots.
+	if (MultiplayerSave::isLoadingNetworkGame())
+		assignSlotIndices(*TheGameInfo);
 }
 
 //-----------------------------------------------------------------------------

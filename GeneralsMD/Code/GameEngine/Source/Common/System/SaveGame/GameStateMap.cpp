@@ -35,6 +35,7 @@
 #include "Common/GameState.h"
 #include "Common/GameStateMap.h"
 #include "Common/GlobalData.h"
+#include "Common/MultiplayerSave.h"
 #include "Common/Xfer.h"
 #include "GameClient/CampaignManager.h"
 #include "GameClient/GameClient.h"
@@ -540,7 +541,12 @@ void GameStateMap::xfer( Xfer *xfer )
 		}
 		xfer->xferSnapshot(TheSkirmishGameInfo);
 		if( xfer->getXferMode() == XFER_LOAD )
-			assignLoadedHumanSlots( *TheSkirmishGameInfo );
+		{
+			if( MultiplayerSave::isLoadingNetworkGame() )
+				MultiplayerSave::continueAsNetworkGame( *TheSkirmishGameInfo );
+			else
+				assignLoadedHumanSlots( *TheSkirmishGameInfo );
+		}
 	}
 	else
 	{

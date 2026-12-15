@@ -35,4 +35,11 @@ public:
 	// Loads the requested save, runs it without any player input and prints checksums.
 	// Returns the exit code of the process.
 	static int runLoadedSave();
+
+	static Bool isNetworkGameRequested();
+
+	// Plays a LAN match against other processes or machines and prints checksums. All players give orders.
+	// The map of the match can also be a multiplayer save. The LAN lobby itself is not part of the test.
+	// Returns the exit code of the process.
+	static int runNetworkGame();
 };
