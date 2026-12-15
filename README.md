@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/fbraz3/GeneralsX/releases"><img src="https://img.shields.io/github/v/release/fbraz3/GeneralsX?include_prereleases&sort=date&display_name=tag&style=flat&label=Release" alt="GitHub Release"></a>
+  <a href="https://github.com/Bluejanis/GeneralsX/releases/latest"><img src="https://img.shields.io/github/v/release/Bluejanis/GeneralsX?display_name=tag&style=flat&label=Release" alt="GitHub Release"></a>
   <a href="https://github.com/fbraz3/GeneralsX/wiki"><img src="https://img.shields.io/badge/Wiki-Documentation-blue.svg" alt="Project Wiki"></a>
   <a href="https://github.com/fbraz3/GeneralsX/actions/workflows/ci.yml"><img src="https://github.com/fbraz3/GeneralsX/actions/workflows/ci.yml/badge.svg?branch=main" alt="GeneralsX CI"></a>
   <a href="https://deepwiki.com/fbraz3/GeneralsGameCode"><img src="assets/badges/ask_deepwiki.svg" alt="Ask DeepWiki"></a>
@@ -40,9 +40,9 @@ No desktop installer needed — you can play **Command & Conquer: Generals Zero 
 * 🎮 **[Play Zero Hour at play.generalsx.org](https://play.generalsx.org/)** – Instant browser play (requires your own original game data files; multiplayer is currently desktop-only)
 
 ### Download & Play
-Ready-to-run releases are available for macOS, Linux, and Windows:
+Ready-to-run Zero Hour releases of this fork are available for Windows (x64) and macOS (Apple Silicon):
 
-* 📦 **[Download GeneralsX Releases](https://github.com/fbraz3/GeneralsX/releases)** – Pre-built packages for macOS, Linux, and Windows
+* 📦 **[Download the latest release](https://github.com/Bluejanis/GeneralsX/releases/latest)** – For multiplayer, all players need the same release
 * 📖 **[Installation & Game Data Setup Guide](https://github.com/fbraz3/GeneralsX/wiki)**
 
 > *Note: GeneralsX is an engine recreation and requires original game data files from a legitimate copy of Command & Conquer: Generals / Zero Hour (The First Decade, EA App, Steam, or retail CDs).*
