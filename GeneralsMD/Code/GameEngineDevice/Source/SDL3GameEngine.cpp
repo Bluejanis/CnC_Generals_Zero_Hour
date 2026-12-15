@@ -30,14 +30,9 @@
 #if defined(SAGE_USE_SDL3) || !defined(_WIN32)
 
 #include "SDL3GameEngine.h"
-#include "NullAudioDevice/NullAudioManager.h"
+#include "AudioDriver/AudioDriver.h"
+#include "Common/AudioSettings.h"
 #include "Common/GameAudio.h"
-// GeneralsX @build Mr. Meeseeks 16/06/2026 Make audio headers mutually exclusive to avoid redefinition conflicts
-#ifdef SAGE_USE_MINIAUDIO
-#include "MiniAudioDevice/MiniAudioManager.h"
-#elif defined(SAGE_USE_OPENAL)
-#include "OpenALAudioManager.h"
-#endif
 #include "SDL3Device/GameClient/SDL3Mouse.h"
 #include "SDL3Device/GameClient/SDL3Keyboard.h"
 #include "GameClient/Mouse.h"
@@ -59,7 +54,6 @@
 #include "Common/GlobalData.h"
 #include "Common/MessageStream.h"
 #include "Common/AudioAffect.h"
-#include "Common/GameAudio.h"
 #include "Common/ArchiveFileSystem.h"
 #include "Common/ArchiveFile.h"
 #include "Common/LocalFileSystem.h"
@@ -68,13 +62,10 @@
 #include "GameNetwork/LANAPICallbacks.h"
 #include "GameNetwork/NetworkInterface.h"
 #include <SDL3/SDL.h>
-#ifndef _WIN32
-#include <SDL3/SDL_vulkan.h>
-#endif
 #if defined(__EMSCRIPTEN__)
 #include <emscripten.h>
-#include "WebGPUDevice/WebGPUD3D8.h"
 #endif
+#include "GraphicsDriver/GraphicsDriver.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -472,7 +463,7 @@ void SDL3GameEngine::execute(void)
 	}
 	TheFramePacer->reset();
 	emscripten_set_main_loop_arg(browserFrame, this, 0, true);
-	emscripten_set_main_loop_timing(EM_TIMING_SETTIMEOUT, 16);
+	emscripten_set_main_loop_timing(EM_TIMING_RAF, 1);
 #else
 	GameEngine::execute();
 	fprintf(stderr, "INFO: SDL3GameEngine::execute() - exited main loop\n");
@@ -503,7 +494,7 @@ void SDL3GameEngine::browserFrame(void* enginePointer)
 		return;
 	}
 
-	const Bool canDraw = WebGPUDeviceCanSubmitFrame();
+	const Bool canDraw = GeneralsX::Graphics::canSubmitFrame() ? TRUE : FALSE;
 	TheGameClient->setDrawingEnabled(canDraw);
 	engine->executeFrame();
 	TheGameClient->setDrawingEnabled(TRUE);
@@ -576,7 +567,7 @@ void SDL3GameEngine::pollSDL3Events(void)
 
 			case SDL_EVENT_WINDOW_FOCUS_LOST:
 				m_IsActive = false;
-				if (TheAudio) {
+				if (TheAudio && !TheAudio->getAudioSettings()->m_playAudioInBackground) {
 					TheAudio->muteAudio(AudioManager::MuteAudioReason_WindowFocus);
 				}
 				if (m_IsTextInputActive) {
@@ -861,22 +852,7 @@ ParticleSystemManager* SDL3GameEngine::createParticleSystemManager(Bool dummy)
 AudioManager *SDL3GameEngine::createAudioManager(Bool dummy)
 {
 	fprintf(stderr, "INFO: SDL3GameEngine::createAudioManager()\n");
-	// GeneralsX @bugfix fbraz3 28/11/2026 Return NullAudioManager in headless mode so missing MusicZH.big does not abort simulation.
-	if (dummy || (TheGlobalData && !TheGlobalData->m_audioOn)) {
-		fprintf(stderr, "INFO: Creating NullAudio audio backend\n");
-		return new NullAudioManager();
-	}
-
-#ifdef SAGE_USE_MINIAUDIO
-	fprintf(stderr, "INFO: Creating MiniAudio audio backend\n");
-	return new MiniAudioManager();
-#elif defined(SAGE_USE_OPENAL)
-	fprintf(stderr, "INFO: Creating OpenAL audio backend\n");
-	return new OpenALAudioManager();
-#else
-	fprintf(stderr, "INFO: Audio backend not available (SAGE_USE_OPENAL/SAGE_USE_MINIAUDIO not defined)\n");
-	return new NullAudioManager();
-#endif
+	return GeneralsX::Audio::createAudioManager(dummy);
 }
 
 #endif // !_WIN32

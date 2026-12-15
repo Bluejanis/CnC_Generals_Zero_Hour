@@ -268,7 +268,16 @@ void EMPUpdate::doDisableAttack()
 
 							sys->attachToObject(curVictim);
 							sys->setPosition( &offs );
-							sys->setSystemLifetime(MAX(0, data->m_disabledDuration - 30));
+							// GeneralsX @feature Codex 26/11/2026 EMP particles retain their 30 Hz asset clock.
+							if (getSimulationRate() == 60)
+							{
+								const UnsignedInt duration = data->m_disabledDuration.atRate(BaseFps);
+								sys->setSystemLifetime(duration > BaseFps ? duration - BaseFps : 0);
+							}
+							else
+							{
+								sys->setSystemLifetime(MAX(0, data->m_disabledDuration - 30));
+							}
 							sys->setInitialDelay(GameClientRandomValue(1,100));
 						}
 					}

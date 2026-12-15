@@ -1058,6 +1058,19 @@ Real OptionPreferences::getMoneyTransactionVolume() const
 	return volume;
 }
 
+Bool OptionPreferences::getPlayAudioInBackground() const
+{
+	OptionPreferences::const_iterator it = find("PlayAudioInBackground");
+	if (it == end())
+		return TheAudio->getAudioSettings()->m_playAudioInBackground;
+
+	if (stricmp(it->second.str(), "yes") == 0)
+	{
+		return TRUE;
+	}
+	return FALSE;
+}
+
 Int OptionPreferences::getNetworkLatencyFontSize()
 {
 	OptionPreferences::const_iterator it = find("NetworkLatencyFontSize");
@@ -1172,6 +1185,23 @@ Real OptionPreferences::getMaxCameraHeight() const
 	return val;
 }
 
+// GeneralsX @feature grege117 20/11/2026 Wheel zoom step count (Options.ini preference, clamped 1-20).
+Int OptionPreferences::getWheelZoomStepCount() const
+{
+	OptionPreferences::const_iterator it = find("WheelZoomStepCount");
+	if (it == end())
+	{
+		return TheGlobalData ? TheGlobalData->m_wheelZoomStepCount : 6;
+	}
+
+	Int val = atoi(it->second.str());
+	if (val < 1)
+		val = 1;
+	else if (val > 20)
+		val = 20;
+	return val;
+}
+
 Real OptionPreferences::getMinCameraHeight() const
 {
 	OptionPreferences::const_iterator it = find("MinCameraHeight");
@@ -1265,6 +1295,7 @@ Real OptionPreferences::getGameWindowTransitionSpeedMultiplier() const
 }
 
 // GeneralsX @feature felipebraz 17/09/2026 Skirmish simulation tick rate configuration (#281)
+// GeneralsX @feature Codex 26/11/2026 Interpret saved skirmish speeds on the original scale, with 30 as normal.
 Int OptionPreferences::getSkirmishTickRate() const
 {
 	OptionPreferences::const_iterator it = find("TickRate");
@@ -1278,13 +1309,13 @@ Int OptionPreferences::getSkirmishTickRate() const
 	}
 	if (it == end())
 	{
-		return LOGICFRAMES_PER_SECOND;
+		return BaseFps;
 	}
 
 	Int rate = atoi(it->second.str());
 	if (rate <= 0)
 	{
-		return LOGICFRAMES_PER_SECOND;
+		return BaseFps;
 	}
 
 	return clamp(5, rate, 120);
@@ -1462,6 +1493,36 @@ void OptionPreferences::setPostProcessFXAA(Bool val)
 void OptionPreferences::setAirUnitGroundIndicator(Bool val)
 {
 	(*this)["AirUnitGroundIndicator"] = val ? "yes" : "no";
+}
+
+// GeneralsX @feature Mr. Meeseeks 12/06/2026 Audio driver selection preference
+AsciiString OptionPreferences::getAudioDriver() const
+{
+	OptionPreferences::const_iterator it = find("AudioDriver");
+	if (it == end() || it->second.isEmpty())
+		return AsciiString("auto");
+
+	return it->second;
+}
+
+void OptionPreferences::setAudioDriver(const AsciiString &driver)
+{
+	(*this)["AudioDriver"] = driver.isEmpty() ? AsciiString("auto") : driver;
+}
+
+// GeneralsX @feature Mr. Meeseeks 08/12/2026 Graphics driver selection preference
+AsciiString OptionPreferences::getGraphicsDriver() const
+{
+	OptionPreferences::const_iterator it = find("GraphicsDriver");
+	if (it == end() || it->second.isEmpty())
+		return AsciiString("auto");
+
+	return it->second;
+}
+
+void OptionPreferences::setGraphicsDriver(const AsciiString &driver)
+{
+	(*this)["GraphicsDriver"] = driver.isEmpty() ? AsciiString("auto") : driver;
 }
 
 

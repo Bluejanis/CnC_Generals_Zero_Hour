@@ -156,7 +156,7 @@ set(GAMEENGINE_SRC
     Include/GameClient/DrawableInfo.h
 #    Include/GameClient/DrawGroupInfo.h
 #    Include/GameClient/EstablishConnectionsMenu.h
-    Include/GameClient/Eva.h
+#    Include/GameClient/Eva.h
 #    Include/GameClient/ExtendedMessageBox.h
     Include/GameClient/FontDesc.h
 #    Include/GameClient/FXList.h
@@ -683,7 +683,7 @@ set(GAMEENGINE_SRC
 #    Source/GameClient/Drawable/Update/BeaconClientUpdate.cpp
 #    Source/GameClient/Drawable/Update/SwayClientUpdate.cpp
 #    Source/GameClient/DrawGroupInfo.cpp
-    Source/GameClient/Eva.cpp
+#    Source/GameClient/Eva.cpp
 #    Source/GameClient/FXList.cpp
     Source/GameClient/GameClient.cpp
 #    Source/GameClient/GameClientDispatch.cpp
@@ -1175,14 +1175,6 @@ target_include_directories(z_gameengine PUBLIC
 )
 if(UNIX)
     target_include_directories(z_gameengine PUBLIC ../CompatLib/Include)
-endif()
-
-# Ensure DXVK headers are available when building on Linux
-if(NOT SAGE_USE_DX8 AND dxvk_SOURCE_DIR)
-    target_include_directories(z_gameengine PUBLIC
-        ${dxvk_SOURCE_DIR}/usr/include
-        ${dxvk_SOURCE_DIR}/usr/include/dxvk
-    )
 endif()
 
 target_include_directories(z_gameengine PRIVATE

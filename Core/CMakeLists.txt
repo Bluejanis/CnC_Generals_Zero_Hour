@@ -1,3 +1,6 @@
+# Modular Graphics Drivers (must be added before Libraries so corei_ww3d2 can link corei_graphics_driver_public)
+add_subdirectory(Drivers/Graphics)
+
 # Contains base types, functions, macros and pragmas for all game build targets
 add_subdirectory(Libraries)
 
@@ -42,6 +45,9 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 
 # Base GameEngine library
 add_subdirectory(GameEngine)
+
+# Modular Audio Drivers
+add_subdirectory(Drivers/Audio)
 
 # Platform specific GameEngine code
 add_subdirectory(GameEngineDevice)

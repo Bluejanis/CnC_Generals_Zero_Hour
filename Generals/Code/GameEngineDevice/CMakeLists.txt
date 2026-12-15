@@ -48,7 +48,7 @@ set(GAMEENGINEDEVICE_SRC
 #    Include/W3DDevice/GameClient/W3DParticleSys.h
     Include/W3DDevice/GameClient/W3DPoly.h
     Include/W3DDevice/GameClient/W3DProjectedShadow.h
-    Include/W3DDevice/GameClient/W3DRoadBuffer.h
+#    Include/W3DDevice/GameClient/W3DRoadBuffer.h
     Include/W3DDevice/GameClient/W3DScene.h
 #    Include/W3DDevice/GameClient/W3DShaderManager.h
     Include/W3DDevice/GameClient/W3DShadow.h
@@ -140,7 +140,7 @@ set(GAMEENGINEDEVICE_SRC
 #    Source/W3DDevice/GameClient/W3DMouse.cpp
 #    Source/W3DDevice/GameClient/W3DParticleSys.cpp
     Source/W3DDevice/GameClient/W3DPoly.cpp
-    Source/W3DDevice/GameClient/W3DRoadBuffer.cpp
+#    Source/W3DDevice/GameClient/W3DRoadBuffer.cpp
     Source/W3DDevice/GameClient/W3DScene.cpp
 #    Source/W3DDevice/GameClient/W3DShaderManager.cpp
     Source/W3DDevice/GameClient/W3DShroud.cpp
@@ -227,24 +227,7 @@ target_link_libraries(g_gameenginedevice PUBLIC
 if(SAGE_USE_SDL3)
     target_link_libraries(g_gameenginedevice PUBLIC sdl3lib)
 endif()
-
-# GeneralsX @feature BenderAI 10/03/2026 - OpenAL audio backend (ported from GeneralsMD/Zero Hour)
-# GeneralsX @refactor fbraz3 31/03/2026 Headers/sources now in Core/GameEngineDevice; include dirs via corei_gameenginedevice_private/public
-if(SAGE_USE_OPENAL)
-    include(${CMAKE_SOURCE_DIR}/cmake/openal.cmake)
-    if(NOT TARGET OpenAL::OpenAL)
-        find_package(OpenAL REQUIRED)
-    endif()
-    target_link_libraries(g_gameenginedevice PUBLIC OpenAL::OpenAL)
-endif()
-
-# GeneralsX @feature fbraz 11/06/2026 MiniAudio audio backend (alternative to OpenAL)
-if(SAGE_USE_MINIAUDIO)
-    if(NOT TARGET miniaudio_lib)
-        message(FATAL_ERROR "SAGE_USE_MINIAUDIO is ON but miniaudio_lib target not found. Include cmake/miniaudio.cmake first.")
-    endif()
-    target_link_libraries(g_gameenginedevice PUBLIC miniaudio_lib)
-endif()
+# Audio driver linking (OpenAL / MiniAudio) is now provided by corei_audio_driver_public via corei_gameenginedevice_public.
 
 # GeneralsX @feature BenderAI 10/03/2026 - FFmpeg audio/video decoding
 if(RTS_BUILD_OPTION_FFMPEG)

@@ -44,7 +44,7 @@
 #include "GameNetwork/LANAPI.h"						// for testing packet size
 #include "GameNetwork/LANAPICallbacks.h"	// for testing packet size
 #include "WWLib/strtok_r.h"
-#include "WWLib/utf8.h"
+#include "ICU/utf8.h"
 #include "Lib/PathUtil.h"
 
 
@@ -319,7 +319,7 @@ void GameInfo::init()
 
 void GameInfo::reset()
 {
-	m_crcInterval = NET_CRC_INTERVAL;
+	setCRCInterval(NET_CRC_INTERVAL);
 	m_inGame = false;
 	m_inProgress = false;
 	m_gameID = 0;
@@ -1171,7 +1171,7 @@ static Int grabHexInt(const char *s)
 	Int b = strtol(tmp, nullptr, 16);
 	return b;
 }
-Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options)
+Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options, Int simulationRate)
 {
 	// Parse game options
 	char *buf = strdup(options.str());
@@ -1727,7 +1727,8 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options)
 		game->setMapSize(mapSize);
 		game->setMapContentsMask(mapContentsMask);
 		game->setSeed(seed);
-		game->setCRCInterval(crc);
+		// GeneralsX @feature Captain97r 05/12/2026 Bound replay checkpoints using the recorded clock even during a menu preview.
+		game->setCRCInterval(crc, GameInfo::retailCRCInterval * (simulationRate / BaseFps));
 		game->setUseStats(useStats);
 		game->setSuperweaponRestriction(restriction);
 		game->setStartingCash(startingCash);

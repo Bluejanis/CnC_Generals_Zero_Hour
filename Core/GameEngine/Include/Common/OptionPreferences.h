@@ -120,6 +120,7 @@ public:
 	Real getSpeechVolume();
 	Real getMusicVolume();
 	Real getMoneyTransactionVolume() const;
+	Bool getPlayAudioInBackground() const;
 	Bool saveCameraInReplays();
 	Bool useCameraInReplays();
 	Bool getPlayerObserverEnabled() const;
@@ -155,6 +156,8 @@ public:
 	Bool getShowMoneyPerMinute() const;
 
 	Real getMaxCameraHeight() const;
+	// GeneralsX @feature grege117 20/11/2026 Expose the configurable wheel zoom step count.
+	Int getWheelZoomStepCount() const;
 	Real getMinCameraHeight() const;
 	Real getCameraPitch() const;
 	Real getTerrainDrawDistanceScale() const;
@@ -200,6 +203,14 @@ public:
 	void setPostProcessHDR(Bool val);
 	void setPostProcessFXAA(Bool val);
 	void setAirUnitGroundIndicator(Bool val);
+
+	// GeneralsX @feature Mr. Meeseeks 12/06/2026 Audio driver selection preference
+	AsciiString getAudioDriver() const;
+	void setAudioDriver(const AsciiString &driver);
+
+	// GeneralsX @feature Mr. Meeseeks 08/12/2026 Graphics driver selection preference
+	AsciiString getGraphicsDriver() const;
+	void setGraphicsDriver(const AsciiString &driver);
 
 private:
 	// TheSuperHackers @feature Read one 0-255 colour channel, clamped, with a fallback.
