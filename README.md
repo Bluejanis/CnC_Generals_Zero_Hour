@@ -42,6 +42,7 @@
 Ready-to-run Zero Hour releases of this fork are available for Windows (x64) and macOS (Apple Silicon):
 
 * 📦 **[Download the latest release](https://github.com/Bluejanis/GeneralsX/releases/latest)** – For multiplayer, all players need the same release
+* 🎮 **[Get the original game on Steam](https://store.steampowered.com/app/2732960/Command__Conquer_Generals_Zero_Hour/)** – Its game files are required
 * 📖 **[Installation & Game Data Setup Guide](https://github.com/fbraz3/GeneralsX/wiki)**
 
 > *Note: GeneralsX is an engine recreation and requires original game data files from a legitimate copy of Command & Conquer: Generals / Zero Hour (The First Decade, EA App, Steam, or retail CDs).*
