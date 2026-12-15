@@ -66,6 +66,9 @@ public:
 	// Returns an empty text if there is nothing to tell the player.
 	static UnicodeString getEventText(Event event, const AsciiString &mapPath);
 
+	// For the host. Tells who is copying the file or has finished, one message per call. Empty if nothing changed.
+	UnicodeString getNextPeerText(const std::function<UnicodeString(PeerID)> &getName);
+
 	// Exactly one of these is called in every update while the lobby is open. The checksum identifies the file.
 	void offer(const AsciiString &filePath, UnsignedInt crc);												///< The host
 	Event receive(const AsciiString &targetPath, UnsignedInt crc, PeerID host);			///< A player without the file
@@ -124,6 +127,7 @@ private:
 
 	// Host
 	std::map<PeerID, Bool> m_hasFile;
+	std::map<PeerID, Bool> m_reportedHasFile;		///< What getNextPeerText() told about the players who asked for the file
 	UnsignedInt m_lastAnnounceTime;
 	UnsignedInt m_lastServedTime;
 	Bool m_wasServed;

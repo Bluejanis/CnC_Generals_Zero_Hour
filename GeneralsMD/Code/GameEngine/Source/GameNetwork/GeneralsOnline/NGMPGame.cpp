@@ -348,6 +348,18 @@ Bool NGMPGame::updateLobbyTransfer(UnicodeString &message)
 		}
 		if (!isSavedMatch)
 			m_lobbyTransfer.announce(players);
+
+		if (message.isEmpty())
+		{
+			message = m_lobbyTransfer.getNextPeerText([this](LobbyTransfer::PeerID peer) {
+				for (const NGMPGameSlot &slot : m_Slots)
+				{
+					if (slot.isHuman() && slot.m_userID == peer)
+						return slot.getName();
+				}
+				return UnicodeString::TheEmptyString;
+			});
+		}
 		return FALSE;
 	}
 

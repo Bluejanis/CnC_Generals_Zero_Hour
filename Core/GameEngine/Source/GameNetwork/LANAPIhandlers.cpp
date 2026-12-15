@@ -922,6 +922,17 @@ void LANAPI::updateLobbyTransfer()
 	{
 		m_lobbyTransfer->offer(mapPath, mapCRC);
 		updateMapAvailability();
+
+		const UnicodeString text = m_lobbyTransfer->getNextPeerText([this](LobbyTransfer::PeerID peer) {
+			for (Int i = 0; i < MAX_SLOTS; ++i)
+			{
+				if (m_currentGame->getSlot(i)->isHuman() && m_currentGame->getIP(i) == peer)
+					return m_currentGame->getPlayerName(i);
+			}
+			return UnicodeString::TheEmptyString;
+		});
+		if (!text.isEmpty())
+			OnChat(L"SYSTEM", m_localIP, text, LANCHAT_SYSTEM);
 		return;
 	}
 

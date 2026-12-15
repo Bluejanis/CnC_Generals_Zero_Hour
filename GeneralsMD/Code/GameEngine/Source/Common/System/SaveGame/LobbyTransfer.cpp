@@ -195,6 +195,34 @@ UnicodeString LobbyTransfer::getEventText(Event event, const AsciiString &mapPat
 	}
 }
 
+UnicodeString LobbyTransfer::getNextPeerText(const std::function<UnicodeString(PeerID)> &getName)
+{
+	const Bool isSave = MultiplayerSave::isSaveFile(m_filePath);
+	for (const std::pair<const PeerID, Bool> &peer : m_hasFile)
+	{
+		const std::map<PeerID, Bool>::iterator reported = m_reportedHasFile.find(peer.first);
+		const Bool hasFile = peer.second;
+		// Nothing was copied to players who already had the file.
+		if (reported == m_reportedHasFile.end() ? hasFile : reported->second == hasFile)
+			continue;
+
+		m_reportedHasFile[peer.first] = hasFile;
+		const UnicodeString name = getName(peer.first);
+		if (name.isEmpty())
+			continue;
+		if (hasFile)
+		{
+			return isSave
+				? TheGameText->FETCH_OR_SUBSTITUTE_FORMAT("GUI:SaveTransferPeerFinished", L"%ls has the saved match now.", name.str())
+				: TheGameText->FETCH_OR_SUBSTITUTE_FORMAT("GUI:MapTransferPeerFinished", L"%ls has the map now.", name.str());
+		}
+		return isSave
+			? TheGameText->FETCH_OR_SUBSTITUTE_FORMAT("GUI:SaveTransferPeerStarted", L"Copying the saved match to %ls...", name.str())
+			: TheGameText->FETCH_OR_SUBSTITUTE_FORMAT("GUI:MapTransferPeerStarted", L"Copying the map to %ls...", name.str());
+	}
+	return UnicodeString::TheEmptyString;
+}
+
 void LobbyTransfer::clearData()
 {
 	m_compressedData.clear();
@@ -214,6 +242,7 @@ void LobbyTransfer::start(Mode mode, const AsciiString &filePath, UnsignedInt cr
 	m_crc = crc;
 	m_host = host;
 	m_hasFile.clear();
+	m_reportedHasFile.clear();
 	m_lastAnnounceTime = now - NOTICE_INTERVAL;
 	m_lastServedTime = now;
 	m_wasServed = FALSE;
