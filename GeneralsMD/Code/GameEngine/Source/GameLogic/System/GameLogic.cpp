@@ -1163,6 +1163,13 @@ void GameLogic::updateLoadProgress( Int progress )
 		GeneralsXBrowserYield(0);
 #endif
 	}
+	else if (TheNetwork)
+	{
+		// GeneralsX @bugfix Bluejanis 15/12/2026 Headless players have no load screen that does this.
+		if (progress <= 100)
+			TheNetwork->updateLoadProgress(progress);
+		TheNetwork->liteupdate();
+	}
 
 	if (TheGameEngine->getQuitting() || m_quitToDesktopAfterMatch)
 	{
@@ -1236,8 +1243,6 @@ void GameLogic::waitForOtherPlayers()
 	while(!isProgressComplete())
 	{
 		updateLoadProgress(101); // keep greater then 100
-		if (m_loadScreen == nullptr && TheNetwork)
-			TheNetwork->liteupdate(); // Otherwise the load screen does this
 		testTimeOut();
 		Sleep(100);
 	}
@@ -1514,6 +1519,8 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 			updateLoadProgress( LOAD_PROGRESS_START );
 		}
 	}
+	if (!m_loadScreen)
+		initTimeOutValues();
 	if(m_background)
 	{
 		m_background->destroyWindows();
