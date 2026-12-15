@@ -1,13 +1,14 @@
 Unofficial GeneralsX Zero Hour build based on GeneralsX 1.5.0. Pre-release for testing.
 
-## Upstream changes since the last fork release
+## New in this release
 
-- Native graphics drivers: Direct3D 11 on Windows and Metal on macOS, with the previous drivers selectable in the GeneralsX options.
-- Smarter Maverick Army AI, and a Maverick difficulty in General's Challenge.
-- Fix for changing the resolution in game on Windows x64.
-- Multiplayer freeze, map transfer path and pathfinding fixes, and an option to keep audio playing in the background.
+- Multiplayer savegames: save a match in the quit menu, then continue it with "Load Game" in a lobby. The save is copied to every player who needs it. In the online lobby this only happens in lobbies with a password.
+- Custom maps are copied to the other players in the lobby, before the host starts the match. If a player has a different version of the map, that version is moved to the `MapBackups` folder in the user data of the game.
+- If the connection to a player is lost, the match is saved automatically. After the score screen, the host's LAN lobby reopens with this save and the other players join it again.
+- Loading a saved match no longer stalls when one player loads faster than the others.
+- Shorter window title, and the version and release date in the options menu.
 
-[GeneralsX 1.5.0 release](https://github.com/fbraz3/GeneralsX/releases/tag/1.5.0) · [GeneralsX 1.0.10 release](https://github.com/fbraz3/GeneralsX/releases/tag/1.0.10)
+Savegames are tested on Windows over LAN. The online lobby and macOS are not tested yet.
 
 ## Fork features
 
