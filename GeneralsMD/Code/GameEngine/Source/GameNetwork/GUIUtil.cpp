@@ -372,13 +372,13 @@ void PopulateStartingCashComboBox(GameWindow *comboBox, GameInfo *myGame)
 
 // -----------------------------------------------------------------------------
 
-static Bool isCopyingFromHost( const GameInfo *lobby )
+static Bool isReceivingFile( const GameInfo *lobby )
 {
 #if defined(SAGE_USE_NGMP)
 	if (lobby == TheNGMPGame)
-		return TheNGMPGame->isCopyingMap();
+		return TheNGMPGame->isReceivingFile();
 #endif
-	return TheLAN && lobby == TheLAN->GetMyGame() && TheLAN->isCopyingMap();
+	return TheLAN && lobby == TheLAN->GetMyGame() && TheLAN->isReceivingFile();
 }
 
 //  -----------------------------------------------------------------------------------------
@@ -395,7 +395,7 @@ void UpdateSlotList( GameInfo *myGame, GameWindow *comboPlayer[],
 
 	const MapMetaData *mapData = TheMapCache->findMap( myGame->getMap() );
 	Bool willTransfer = TRUE;
-	if (MultiplayerSave::isSavedMatch(*myGame) || isCopyingFromHost(myGame))
+	if (MultiplayerSave::hasSelectedSave(*myGame) || isReceivingFile(myGame))
 	{
 		willTransfer = FALSE; // Wait until the file is here
 	}
@@ -560,7 +560,6 @@ GameWindow *CreateLoadGameButton( GameWindow *buttonSelectMap, GameWindow *windo
 	windowMap->winGetSize( &mapSize.x, &mapSize.y );
 	textEntryMapDisplay->winGetPosition( &mapDisplayPosition.x, &mapDisplayPosition.y );
 
-	// The new button takes the place of "Select Map", everything above moves up and the map preview shrinks.
 	const Int offset = size.y + size.y / 6;
 	windowMap->winSetSize( mapSize.x, mapSize.y - offset );
 	textEntryMapDisplay->winSetPosition( mapDisplayPosition.x, mapDisplayPosition.y - offset );

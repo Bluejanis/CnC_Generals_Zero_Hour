@@ -152,10 +152,10 @@ void LANAPI::OnAccept( UnsignedInt playerIP, Bool status )
 	}
 }
 
-static Bool isSavedMatch(const GameInfo &game)
+static Bool hasSelectedSave(const GameInfo &game)
 {
 #if RTS_ZEROHOUR
-	return MultiplayerSave::isSavedMatch(game);
+	return MultiplayerSave::hasSelectedSave(game);
 #else
 	return FALSE;
 #endif
@@ -234,7 +234,7 @@ void LANAPI::OnGameStart()
 		pref["Color"] = option;
 		if (m_currentGame->amIHost())
     {
-			if (!isSavedMatch(*m_currentGame))
+			if (!hasSelectedSave(*m_currentGame))
 				pref["Map"] = AsciiStringToQuotedPrintable(m_currentGame->getMap());
       pref.setSuperweaponRestricted( m_currentGame->getSuperweaponRestriction() > 0 );
       pref.setStartingCash( m_currentGame->getStartingCash() );
@@ -257,13 +257,13 @@ void LANAPI::OnGameStart()
 		TheNetwork->setLocalAddress(m_localIP, 8088);
 		TheNetwork->initTransport();
 
-		Bool canLoadSave = TRUE;
+		Bool areSlotsAssigned = TRUE;
 #if RTS_ZEROHOUR
-		InterruptedMatch::onMatchStart(*m_currentGame);
+		InterruptedMatch::onLANMatchStart(*m_currentGame);
 
 		// GeneralsX @feature Bluejanis 15/12/2026 The connections are made for the slots of the saved match, so this comes first.
-		if (isSavedMatch(*m_currentGame))
-			canLoadSave = MultiplayerSave::assignSlots(*m_currentGame);
+		if (hasSelectedSave(*m_currentGame))
+			areSlotsAssigned = MultiplayerSave::assignSlots(*m_currentGame);
 #endif
 
 		TheNetwork->parseUserList(m_currentGame);
@@ -271,7 +271,7 @@ void LANAPI::OnGameStart()
 		if (TheGameLogic->isInGame())
 			TheGameLogic->clearGameData();
 
-		Bool filesOk = canLoadSave && DoAnyMapTransfers(m_currentGame);
+		Bool filesOk = areSlotsAssigned && DoAnyMapTransfers(m_currentGame);
 
 		// see if we really have the map.  if not, back out.
 		TheMapCache->updateCache();
@@ -298,7 +298,7 @@ void LANAPI::OnGameStart()
 		m_currentGame->startGame(0);
 
 #if RTS_ZEROHOUR
-		if (isSavedMatch(*m_currentGame))
+		if (hasSelectedSave(*m_currentGame))
 		{
 			MultiplayerSave::queueSavedMatch(mapMeta->m_fileName, GAME_LAN);
 			return;
@@ -620,7 +620,7 @@ void LANAPI::OnPlayerLeave( UnicodeString player )
 			pref["PlayerTemplate"] = option;
 			option.format("%d", m_currentGame->getLANSlot( m_currentGame->getLocalSlotNum() )->getColor());
 			pref["Color"] = option;
-			if (m_currentGame->amIHost() && !isSavedMatch(*m_currentGame))
+			if (m_currentGame->amIHost() && !hasSelectedSave(*m_currentGame))
 				pref["Map"] = AsciiStringToQuotedPrintable(m_currentGame->getMap());
 			pref.write();
 		}

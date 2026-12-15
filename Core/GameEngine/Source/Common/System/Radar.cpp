@@ -1412,7 +1412,7 @@ void Radar::xfer( Xfer *xfer )
 		xfer->xferBool( &value );
 #if RTS_ZEROHOUR
 		// GeneralsX @feature Bluejanis 15/12/2026 Only the player who saved the match could have been defeated.
-		if( !MultiplayerSave::isContinuingSavedMatch() )
+		if( !MultiplayerSave::isLoadingSavedMatch() )
 #endif
 			m_radarForceOn[localPlayerIndex] = value;
 	}

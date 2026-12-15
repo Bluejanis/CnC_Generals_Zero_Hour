@@ -193,11 +193,11 @@ void selectObjects(const std::vector<ObjectID> &ids)
 }
 
 // Builds another dozer and sends all units to a random place.
-void giveOrders()
+Bool giveOrders()
 {
 	Player *player = ThePlayerList->getLocalPlayer();
 	if (player == nullptr || !player->isPlayerActive())
-		return;
+		return FALSE;
 
 	OwnObjects own;
 	player->iterateObjects(collectOwnObject, &own);
@@ -223,6 +223,7 @@ void giveOrders()
 		selectObjects(own.movable);
 		TheMessageStream->appendMessage(GameMessage::MSG_DO_MOVETO)->appendLocationArgument(target);
 	}
+	return !own.movable.empty();
 }
 
 // Returns false if saving failed.
@@ -243,6 +244,7 @@ int playNetworkGame()
 	constexpr UnsignedInt FAREWELL_MS = 2 * 1000;
 
 	UnsignedInt endFrame = 0;
+	UnsignedInt orders = 0;
 	UnsignedInt lastProgress = timeGetTime();
 	while (endFrame == 0 || TheGameLogic->getFrame() < endFrame)
 	{
@@ -279,8 +281,8 @@ int playNetworkGame()
 				}
 				if (TheGameLogic->getFrame() % LOGICFRAMES_PER_SECOND == 0)
 					printChecksum();
-				if (TheGameLogic->getFrame() % ORDER_INTERVAL == 0)
-					giveOrders();
+				if (TheGameLogic->getFrame() % ORDER_INTERVAL == 0 && giveOrders())
+					++orders;
 				if (!saveAtRequestedFrame())
 					return 1;
 			}
@@ -307,8 +309,8 @@ int playNetworkGame()
 		TheNetwork->UPDATE();
 		Sleep(10);
 	}
-	printf("Finished at frame %u\n", TheGameLogic->getFrame());
-	return 0;
+	printf("Finished at frame %u after %u orders\n", TheGameLogic->getFrame(), orders);
+	return orders > 0 ? 0 : 1;
 }
 } // namespace
 

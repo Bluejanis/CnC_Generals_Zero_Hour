@@ -203,7 +203,7 @@ void GhostObjectManager::xfer( Xfer *xfer )
 	xfer->xferInt( &localPlayer );
 
 	// GeneralsX @feature Bluejanis 15/12/2026 A saved match is continued by all of its players, not only by the one who saved it.
-	if( !MultiplayerSave::isContinuingSavedMatch() )
+	if( !MultiplayerSave::isLoadingSavedMatch() )
 		m_localPlayer = localPlayer;
 }
 

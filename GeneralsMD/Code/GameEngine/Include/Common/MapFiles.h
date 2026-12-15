@@ -36,4 +36,9 @@ public:
 
 	// Replaces the files in the folder of the map. Changes nothing if the data is not valid.
 	static Bool unpack(const std::vector<UnsignedByte> &data, const AsciiString &mapPath, Selection selection);
+
+	static Bool containsMap(const std::vector<UnsignedByte> &data, const AsciiString &mapPath, UnsignedInt mapCRC);
+
+	// Copies all files of the map to the folder "MapBackups" in the user data. Does nothing if there is no map.
+	static Bool backUp(const AsciiString &mapPath);
 };

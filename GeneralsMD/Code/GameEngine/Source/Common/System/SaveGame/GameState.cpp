@@ -375,7 +375,7 @@ private:
 	{
 		std::vector<UnsignedByte> mapFiles;
 		if (xfer->getXferMode() == XFER_SAVE)
-			mapFiles = MapFiles::pack(TheGameState->getMapPathOfMapFiles(TheGlobalData->m_mapName), MapFiles::OVERRIDES);
+			mapFiles = MapFiles::pack(TheGameState->getMapPathForOverrides(TheGlobalData->m_mapName), MapFiles::OVERRIDES);
 
 		Int size = static_cast<Int>(mapFiles.size());
 		xfer->xferInt(&size);
@@ -384,7 +384,7 @@ private:
 		mapFiles.resize(size);
 		xfer->xferUser(mapFiles.data(), size);
 
-		if (xfer->getXferMode() == XFER_LOAD && !MapFiles::unpack(mapFiles, TheGameState->getExtractedMapFilesPath(), MapFiles::OVERRIDES))
+		if (xfer->getXferMode() == XFER_LOAD && !MapFiles::unpack(mapFiles, TheGameState->getMapPathForExtractedOverrides(), MapFiles::OVERRIDES))
 			throw SC_INVALID_DATA;
 	}
 
@@ -681,21 +681,21 @@ AsciiString GameState::findNextSaveFilename( UnicodeString desc )
 }
 
 // ------------------------------------------------------------------------------------------------
-AsciiString GameState::getExtractedMapFilesPath() const
+AsciiString GameState::getMapPathForExtractedOverrides() const
 {
 	return getFilePathInSaveDirectory("MapFiles/extracted.map");
 }
 
 // ------------------------------------------------------------------------------------------------
-AsciiString GameState::getMapPathOfMapFiles( const AsciiString& mapPath ) const
+AsciiString GameState::getMapPathForOverrides( const AsciiString& mapPath ) const
 {
 	if (!isInSaveDirectory(mapPath))
 		return mapPath;
-	return s_multiplayerMatchSnapshot.isLoaded() ? getExtractedMapFilesPath() : m_gameInfo.pristineMapName;
+	return s_multiplayerMatchSnapshot.isLoaded() ? getMapPathForExtractedOverrides() : m_gameInfo.pristineMapName;
 }
 
 // ------------------------------------------------------------------------------------------------
-Bool GameState::isMultiplayerMatch() const
+Bool GameState::needsMultiplayerSave() const
 {
 	switch (TheGameLogic->getGameMode())
 	{
@@ -720,7 +720,7 @@ SaveResult GameState::saveGame( AsciiString filename, UnicodeString desc,
 
 	// GeneralsX @feature Bluejanis 15/12/2026 Players copy multiplayer saves to each other, so the number of a normal
 	// save could already be taken on the other machine.
-	if( filename.isEmpty() && isMultiplayerMatch() )
+	if( filename.isEmpty() && needsMultiplayerSave() )
 	{
 		SYSTEMTIME now;
 		GetLocalTime( &now );
@@ -1838,7 +1838,7 @@ void GameState::xferSaveData( Xfer *xfer, SnapshotType which )
 			DEBUG_LOG(("Looking at block '%s'", blockName.str()));
 
 			// single player saves keep drawing new random numbers after each load
-			if( blockInfo->snapshot == &s_multiplayerMatchSnapshot && !isMultiplayerMatch() )
+			if( blockInfo->snapshot == &s_multiplayerMatchSnapshot && !needsMultiplayerSave() )
 				continue;
 
 			//

@@ -19,10 +19,14 @@
 
 #include "Common/MapFiles.h"
 
+#include <algorithm>
 #include <cstring>
 
+#include "Common/crc.h"
 #include "Common/file.h"
 #include "Common/FileSystem.h"
+#include "Common/GameState.h"
+#include "Common/GlobalData.h"
 #include "GameNetwork/FileTransfer.h"
 
 namespace
@@ -76,6 +80,68 @@ Bool writeFile(const AsciiString &path, const UnsignedByte *data, Int size)
 	file->close();
 	return isWritten;
 }
+
+struct PackedFile
+{
+	AsciiString path;
+	const UnsignedByte *content;
+	UnsignedInt size;
+};
+
+Bool parse(const std::vector<UnsignedByte> &data, const std::vector<AsciiString> &paths, std::vector<PackedFile> &files)
+{
+	size_t offset = 0;
+	for (const AsciiString &path : paths)
+	{
+		PackedFile file;
+		file.path = path;
+		if (data.size() - offset < sizeof(file.size))
+			return FALSE;
+		memcpy(&file.size, data.data() + offset, sizeof(file.size));
+		offset += sizeof(file.size);
+
+		if (file.size > data.size() - offset)
+			return FALSE;
+		file.content = data.data() + offset;
+		offset += file.size;
+		files.push_back(file);
+	}
+	return offset == data.size();
+}
+
+Bool store(const std::vector<PackedFile> &files, const AsciiString &mapPath)
+{
+	TheFileSystem->createDirectory(GetBasePathFromPath(mapPath));
+	for (const PackedFile &file : files)
+	{
+		if (file.size > 0)
+		{
+			if (!writeFile(file.path, file.content, file.size))
+				return FALSE;
+			continue;
+		}
+
+		// A leftover file of another version of the map would change the rules on this machine only.
+		TheFileSystem->removeFile(file.path);
+		if (TheFileSystem->doesFileExist(file.path.str()))
+			return FALSE;
+	}
+	return TRUE;
+}
+
+Bool isNeededToPlay(const AsciiString &path, const AsciiString &mapPath)
+{
+	const std::vector<AsciiString> overrides = getFilePaths(mapPath, MapFiles::OVERRIDES);
+	return path.compare(mapPath) == 0 || std::find(overrides.begin(), overrides.end(), path) != overrides.end();
+}
+
+UnsignedInt calculateCRC(const UnsignedByte *data, size_t size)
+{
+	CRC crc;
+	crc.clear();
+	crc.computeCRC(data, static_cast<Int>(size));
+	return crc.get();
+}
 } // namespace
 
 std::vector<UnsignedByte> MapFiles::pack(const AsciiString &mapPath, Selection selection)
@@ -94,44 +160,49 @@ std::vector<UnsignedByte> MapFiles::pack(const AsciiString &mapPath, Selection s
 
 Bool MapFiles::unpack(const std::vector<UnsignedByte> &data, const AsciiString &mapPath, Selection selection)
 {
-	struct PackedFile
-	{
-		AsciiString path;
-		const UnsignedByte *content;
-		UnsignedInt size;
-	};
 	std::vector<PackedFile> files;
-
-	size_t offset = 0;
-	for (const AsciiString &path : getFilePaths(mapPath, selection))
-	{
-		PackedFile file;
-		file.path = path;
-		if (data.size() - offset < sizeof(file.size))
-			return FALSE;
-		memcpy(&file.size, data.data() + offset, sizeof(file.size));
-		offset += sizeof(file.size);
-
-		if (file.size > data.size() - offset)
-			return FALSE;
-		file.content = data.data() + offset;
-		offset += file.size;
-
-		if (selection == ALL && file.size > 0 && !HasValidTransferFileContent(path, file.content, file.size))
-			return FALSE;
-		files.push_back(file);
-	}
-	if (offset != data.size())
+	if (!parse(data, getFilePaths(mapPath, selection), files))
 		return FALSE;
 
-	TheFileSystem->createDirectory(GetBasePathFromPath(mapPath));
-	for (const PackedFile &file : files)
+	for (PackedFile &file : files)
 	{
-		// A leftover file of another version of the map would change the rules on this machine only.
-		if (file.size == 0)
-			TheFileSystem->removeFile(file.path);
-		else if (!writeFile(file.path, file.content, file.size))
+		if (selection != ALL || file.size == 0 || HasValidTransferFileContent(file.path, file.content, file.size))
+			continue;
+		if (isNeededToPlay(file.path, mapPath))
 			return FALSE;
+		file.size = 0;
 	}
-	return TRUE;
+	return store(files, mapPath);
+}
+
+Bool MapFiles::containsMap(const std::vector<UnsignedByte> &data, const AsciiString &mapPath, UnsignedInt mapCRC)
+{
+	std::vector<PackedFile> files;
+	if (!parse(data, getFilePaths(mapPath, ALL), files))
+		return FALSE;
+
+	const PackedFile &map = files.back();
+	return map.size > 0 && calculateCRC(map.content, map.size) == mapCRC;
+}
+
+Bool MapFiles::backUp(const AsciiString &mapPath)
+{
+	if (!TheFileSystem->doesFileExist(mapPath.str()))
+		return TRUE;
+
+	const std::vector<UnsignedByte> data = pack(mapPath, ALL);
+
+	AsciiString directory = TheGlobalData->getPath_UserData();
+	directory.concat("MapBackups");
+	TheFileSystem->createDirectory(directory);
+
+	// Each version of the map gets its own folder.
+	const AsciiString fileName = TheGameState->getMapLeafName(mapPath);
+	AsciiString mapName = fileName;
+	FileSystem::removeExtension(mapName);
+	AsciiString backupPath;
+	backupPath.format("%s/%s_%08X/%s", directory.str(), mapName.str(), calculateCRC(data.data(), data.size()), fileName.str());
+
+	std::vector<PackedFile> files;
+	return parse(data, getFilePaths(backupPath, ALL), files) && files.back().size > 0 && store(files, backupPath);
 }

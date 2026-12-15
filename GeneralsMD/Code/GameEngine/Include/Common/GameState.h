@@ -194,14 +194,14 @@ public:
 
 	void friend_xferSaveDataForCRC( Xfer *xfer, SnapshotType which );		///< This should only be called to DeepCRC sanity checking
 
-	// GeneralsX @feature Bluejanis 14/12/2026 TRUE if the running match has several human players. Its save must load
-	// identically on every player's machine.
-	Bool isMultiplayerMatch() const;
+	// GeneralsX @feature Bluejanis 14/12/2026 The save of a LAN or online match must load identically on every player's
+	// machine. Also TRUE if such a save was loaded as a skirmish.
+	Bool needsMultiplayerSave() const;
 
 	// The map.ini, solo.ini and map.str of the running match are next to the returned map path, which does not need to exist.
 	// The save of a multiplayer match contains these files. Other saves use the files of the original map.
-	AsciiString getMapPathOfMapFiles( const AsciiString& mapPath ) const;
-	AsciiString getExtractedMapFilesPath() const;
+	AsciiString getMapPathForOverrides( const AsciiString& mapPath ) const;
+	AsciiString getMapPathForExtractedOverrides() const;
 
 	Bool isInLoadGame() { return m_isInLoadGame; } // Brutal hack to allow bone pos validation while loading games
 

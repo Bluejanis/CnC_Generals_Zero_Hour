@@ -54,15 +54,19 @@ void save()
 	if (TheNetwork == nullptr || !TheGameLogic->isInMultiplayerGame())
 		return;
 
-	// The seed identifies the match, so each match only keeps its newest automatic save.
+	// The seed identifies the match. The save with all players must survive when another player is lost later.
 	AsciiString fileName;
-	fileName.format("connection-lost_%08X.sav", GetGameLogicRandomSeed());
+	fileName.format("connection-lost_%08X_%d-players.sav", GetGameLogicRandomSeed(), TheNetwork->getNumPlayers());
 	const SaveResult result = TheGameState->saveGame(fileName, L"Connection lost", SAVE_FILE_TYPE_NORMAL);
 	if (result.saveCode != SC_OK)
 		return;
 
-	s_saveFrame = TheGameLogic->getFrame();
-	s_savePath = TheGameState->getFilePathInSaveDirectory(fileName);
+	// All players who were lost since the first save come back to the lobby.
+	if (!s_isPlayerDropped || s_savePath.isEmpty())
+	{
+		s_saveFrame = TheGameLogic->getFrame();
+		s_savePath = TheGameState->getFilePathInSaveDirectory(fileName);
+	}
 	TheDisconnectMenu->showChat(TheGameText->FETCH_OR_SUBSTITUTE("GUI:ConnectionLostSaved",
 		L"The match was saved. You can continue it later with \"Load Game\" in a lobby."));
 }
@@ -104,11 +108,20 @@ void joinHost()
 }
 }
 
-void InterruptedMatch::onMatchStart(LANGameInfo &lobby)
+void InterruptedMatch::onLANMatchStart(LANGameInfo &lobby)
 {
 	forget();
+	s_isSaveQueued = FALSE;
 	s_hostIP = lobby.getHostIP();
 	s_isHost = lobby.amIHost();
+}
+
+void InterruptedMatch::onOnlineMatchStart()
+{
+	forget();
+	s_isSaveQueued = FALSE;
+	s_hostIP = 0;
+	s_isHost = FALSE;
 }
 
 void InterruptedMatch::onConnectionLost()

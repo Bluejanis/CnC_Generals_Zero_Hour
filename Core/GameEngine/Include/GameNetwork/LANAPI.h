@@ -387,7 +387,7 @@ public:
 	virtual Bool AmIHost() override;																											///< Am I hosting a game?
 	virtual UnicodeString GetMyName() override { return m_name; }                 ///< What's my name?
 #if RTS_ZEROHOUR
-	Bool isCopyingMap() const;																														///< Is the map or save being copied from the host?
+	Bool isReceivingFile() const;																														///< Is the map or save being copied from the host?
 #endif
 	virtual LANGameInfo* GetMyGame() override { return m_currentGame; }					      ///< What's my Game?
 	virtual UnsignedInt GetLocalIP() { return m_localIP; }								///< What's my IP?

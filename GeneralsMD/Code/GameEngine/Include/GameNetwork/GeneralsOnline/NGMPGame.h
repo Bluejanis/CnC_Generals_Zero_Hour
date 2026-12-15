@@ -85,7 +85,7 @@ private:
 
 	LobbyTransfer m_lobbyTransfer;
 	int64_t m_hostUserID = -1;
-	UnsignedInt m_passwordHintCRC = 0;
+	UnsignedInt m_passwordHintShownForCRC = 0;
 
 	void handleLobbyTransferMessages();
 	void updateMapAvailability();
@@ -127,7 +127,7 @@ public:
 	// Copies the selected map or save to the players that do not have it. The menu of the lobby calls this in every update.
 	// Returns TRUE if the lobby changed. The message is for the chat window and can be empty.
 	Bool updateLobbyTransfer(UnicodeString &message);
-	Bool isCopyingMap() const { return m_lobbyTransfer.isReceiving(); }
+	Bool isReceivingFile() const { return m_lobbyTransfer.isReceivingFile(); }
 
 	void cleanUpSlotPointers(void);
 	inline void setID(Int id) { m_id = id; }

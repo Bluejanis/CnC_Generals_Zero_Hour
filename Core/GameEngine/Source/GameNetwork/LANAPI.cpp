@@ -932,7 +932,7 @@ void LANAPI::RequestHasMap()
 		return;
 
 #if RTS_ZEROHOUR
-	if (MultiplayerSave::isSavedMatch(*m_currentGame))
+	if (MultiplayerSave::hasSelectedSave(*m_currentGame))
 		return; // The host learns this from the LobbyTransfer
 #endif
 

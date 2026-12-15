@@ -409,7 +409,7 @@ void GameStateMap::xfer( Xfer *xfer )
 		{
 			// save the game mode.
 			Int gameMode = (Int)TheGameLogic->getGameMode();
-			if( TheGameState->isMultiplayerMatch() )
+			if( TheGameState->needsMultiplayerSave() )
 				gameMode = GAME_SKIRMISH;
 			xfer->xferInt( &gameMode);
 		}
@@ -513,7 +513,7 @@ void GameStateMap::xfer( Xfer *xfer )
 	TheGameClient->setDrawableIDCounter( highDrawableID );
 
 	// Save the Game Info so the game can be started with the correct players on load
-	if( xfer->getXferMode() == XFER_SAVE && TheGameState->isMultiplayerMatch() )
+	if( xfer->getXferMode() == XFER_SAVE && TheGameState->needsMultiplayerSave() )
 	{
 		// leave the match's own game info untouched, the match continues after saving
 		SkirmishGameInfo info;
@@ -532,7 +532,7 @@ void GameStateMap::xfer( Xfer *xfer )
 		xfer->xferSnapshot(TheSkirmishGameInfo);
 		if( xfer->getXferMode() == XFER_LOAD )
 		{
-			if( MultiplayerSave::isContinuingSavedMatch() )
+			if( MultiplayerSave::isLoadingSavedMatch() )
 				MultiplayerSave::applySavedMatchToLobby( *TheSkirmishGameInfo );
 			else
 				assignLoadedHumanSlots( *TheSkirmishGameInfo );

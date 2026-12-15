@@ -896,13 +896,22 @@ void LANAPI::handleLobbyTransfer( LANMessage *msg, UnsignedInt senderIP )
 // Players with an older version do not confirm that they have a map, but they report it with MSG_MAP_AVAILABILITY.
 void LANAPI::updateMapAvailability()
 {
-	const Bool isSavedMatch = MultiplayerSave::isSavedMatch(*m_currentGame);
+	const Bool isSavedMatch = MultiplayerSave::hasSelectedSave(*m_currentGame);
+	Bool hasChanged = FALSE;
 	for (Int i = 1; i < MAX_SLOTS; ++i)
 	{
 		GameSlot *slot = m_currentGame->getSlot(i);
 		const Bool hasConfirmed = m_lobbyTransfer->hasConfirmed(m_currentGame->getIP(i));
-		if (slot->isHuman() && (isSavedMatch || hasConfirmed))
+		if (slot->isHuman() && (isSavedMatch || hasConfirmed) && slot->hasMap() != hasConfirmed)
+		{
 			slot->setMapAvailability(hasConfirmed);
+			hasChanged = TRUE;
+		}
+	}
+	if (hasChanged)
+	{
+		RequestGameOptions(GenerateGameOptionsString(), true);
+		lanUpdateSlotList();
 	}
 }
 
@@ -923,7 +932,7 @@ void LANAPI::updateLobbyTransfer()
 		m_lobbyTransfer->offer(mapPath, mapCRC);
 		updateMapAvailability();
 
-		const UnicodeString text = m_lobbyTransfer->getNextPeerText([this](LobbyTransfer::PeerID peer) {
+		const UnicodeString text = m_lobbyTransfer->getNextPlayerStatusText([this](LobbyTransfer::PeerID peer) {
 			for (Int i = 0; i < MAX_SLOTS; ++i)
 			{
 				if (m_currentGame->getSlot(i)->isHuman() && m_currentGame->getIP(i) == peer)
@@ -958,7 +967,7 @@ void LANAPI::updateLobbyTransfer()
 	lanUpdateSlotList();
 
 	UnicodeString text = LobbyTransfer::getEventText(event, mapPath);
-	if (event == LobbyTransfer::EVENT_FAILED && !MultiplayerSave::isSavedMatch(*m_currentGame))
+	if (event == LobbyTransfer::EVENT_FAILED && !MultiplayerSave::hasSelectedSave(*m_currentGame))
 	{
 		UnicodeString mapName;
 		mapName.translate(TheGameState->getMapLeafName(mapPath));
@@ -967,8 +976,8 @@ void LANAPI::updateLobbyTransfer()
 	OnChat(L"SYSTEM", m_localIP, text, LANCHAT_SYSTEM);
 }
 
-Bool LANAPI::isCopyingMap() const
+Bool LANAPI::isReceivingFile() const
 {
-	return m_lobbyTransfer->isReceiving();
+	return m_lobbyTransfer->isReceivingFile();
 }
 #endif

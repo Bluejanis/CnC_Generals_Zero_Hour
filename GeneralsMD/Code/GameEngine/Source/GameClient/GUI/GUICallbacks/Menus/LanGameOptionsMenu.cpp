@@ -282,12 +282,12 @@ void StartPressed()
 	}
 
 	// GeneralsX @feature Bluejanis 15/12/2026 The teams of a saved match come from the save.
-	const Bool isSavedMatch = MultiplayerSave::isSavedMatch(*myGame);
-	const UnicodeString saveProblem = MultiplayerSave::getStartProblem(*myGame);
-	if (!saveProblem.isEmpty())
+	const Bool isSavedMatch = MultiplayerSave::hasSelectedSave(*myGame);
+	const UnicodeString startProblem = MultiplayerSave::getStartProblem(*myGame);
+	if (!startProblem.isEmpty())
 	{
 		if (TheLAN->AmIHost())
-			TheLAN->OnChat(L"SYSTEM", TheLAN->GetLocalIP(), saveProblem, LANAPI::LANCHAT_SYSTEM);
+			TheLAN->OnChat(L"SYSTEM", TheLAN->GetLocalIP(), startProblem, LANAPI::LANCHAT_SYSTEM);
 		return;
 	}
 
@@ -946,8 +946,8 @@ void LanGameOptionsMenuInit( WindowLayout *layout, void *userData )
 
 	//The dialog needs to react differently depending on whether it's the host or not.
 	TheMapCache->updateCache();
-	const AsciiString interruptedMatch = InterruptedMatch::takeSaveForNewLobby();
-	if (!interruptedMatch.isEmpty())
+	const AsciiString interruptedSavePath = InterruptedMatch::takeSaveForNewLobby();
+	if (!interruptedSavePath.isEmpty())
 	{
 		GadgetListBoxAddEntryText(listboxChatWindowLanGame, TheGameText->FETCH_OR_SUBSTITUTE("GUI:ConnectionLostWaitForPlayers",
 			L"The connection was lost. Start the saved match when the other players are back."), chatSystemColor, -1, 0);
@@ -961,7 +961,7 @@ void LanGameOptionsMenuInit( WindowLayout *layout, void *userData )
 		slot->setColor( pref.getPreferredColor() );
 		slot->setPlayerTemplate( pref.getPreferredFaction() );
 		slot->setNATBehavior(FirewallHelperClass::FIREWALL_TYPE_SIMPLE);
-		AsciiString mapName = interruptedMatch.isEmpty() ? pref.getPreferredMap() : interruptedMatch;
+		AsciiString mapName = interruptedSavePath.isEmpty() ? pref.getPreferredMap() : interruptedSavePath;
 		const MapMetaData *mapData = TheMapCache ? TheMapCache->findMap(mapName) : nullptr;
 		if (mapData != nullptr)
 		{

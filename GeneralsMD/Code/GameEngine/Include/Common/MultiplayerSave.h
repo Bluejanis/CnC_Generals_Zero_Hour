@@ -64,7 +64,7 @@ class MultiplayerSave
 {
 public:
 
-	static Bool isSavedMatch(const GameInfo &lobby);		///< TRUE if the lobby selected a save in place of a map
+	static Bool hasSelectedSave(const GameInfo &lobby);		///< In place of a map
 	static Bool isSaveFile(const AsciiString &mapPath);
 	static Bool isPortableSavePath(const AsciiString &portableMapPath);
 
@@ -92,7 +92,7 @@ public:
 
 	// Loads the save at the beginning of the next engine update.
 	static void queueSavedMatch(const AsciiString &filePath, GameMode gameMode);
-	static Bool isContinuingSavedMatch();
+	static Bool isLoadingSavedMatch();
 	static void continueQueuedMatch();
 
 	// Copies the settings of the saved match to the game of the lobby, but keeps the connection data of the players.

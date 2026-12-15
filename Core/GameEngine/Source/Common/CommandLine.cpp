@@ -787,7 +787,6 @@ Int parseLoadSave(char *args[], int num)
 }
 
 #if RTS_ZEROHOUR
-// Headless test of multiplayer matches and their saves, see SaveGameSyncTest.h
 Int parseSyncTestSave(char *args[], int num)
 {
 	if (num > 2)

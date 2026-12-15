@@ -67,7 +67,7 @@ public:
 	static UnicodeString getEventText(Event event, const AsciiString &mapPath);
 
 	// For the host. Tells who is copying the file or has finished, one message per call. Empty if nothing changed.
-	UnicodeString getNextPeerText(const std::function<UnicodeString(PeerID)> &getName);
+	UnicodeString getNextPlayerStatusText(const std::function<UnicodeString(PeerID)> &getName);
 
 	// Exactly one of these is called in every update while the lobby is open. The checksum identifies the file.
 	void offer(const AsciiString &filePath, UnsignedInt crc);												///< The host
@@ -84,9 +84,9 @@ public:
 
 	// For the host. Players with an older version neither ask for the file nor confirm it.
 	Bool hasConfirmed(PeerID peer) const;
-	Bool isMissingFile(PeerID peer) const;
+	Bool hasAnswered(PeerID peer) const;
 
-	Bool isReceiving() const;
+	Bool isReceivingFile() const;
 	Bool isActive() const;				///< TRUE while pieces are exchanged
 
 private:
@@ -127,14 +127,13 @@ private:
 
 	// Host
 	std::map<PeerID, Bool> m_hasFile;
-	std::map<PeerID, Bool> m_reportedHasFile;		///< What getNextPeerText() told about the players who asked for the file
+	std::map<PeerID, Bool> m_reportedHasFile;		///< What getNextPlayerStatusText() told about the players who asked for the file
 	UnsignedInt m_lastAnnounceTime;
 	UnsignedInt m_lastServedTime;
-	Bool m_wasServed;
 
 	// Receiver
 	Bool m_isRefused;						///< The host cannot send the file
-	Bool m_isUnavailable;				///< The player was told that the file cannot be copied
+	Bool m_hasFailed;
 	Bool m_hasTimedOut;					///< The host does not answer. It is still asked for the file.
 	UnsignedInt m_lastProgressTime;
 	UnsignedInt m_lastConfirmTime;

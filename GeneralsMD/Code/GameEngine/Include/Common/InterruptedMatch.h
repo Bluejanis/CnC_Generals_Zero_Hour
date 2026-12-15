@@ -28,7 +28,8 @@ class InterruptedMatch
 {
 public:
 
-	static void onMatchStart(LANGameInfo &lobby);
+	static void onLANMatchStart(LANGameInfo &lobby);
+	static void onOnlineMatchStart();
 
 	// From the network of the match
 	static void onConnectionLost();

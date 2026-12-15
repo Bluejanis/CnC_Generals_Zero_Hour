@@ -1310,7 +1310,7 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 
 	// GeneralsX @feature Bluejanis 15/12/2026 The objects of a save are loaded after this function, so a network game
 	// waits for the other players later, in startContinuedMatch().
-	const Bool isContinuingSavedMatch = loadingSaveGame && MultiplayerSave::isContinuingSavedMatch();
+	const Bool isLoadingSavedMatch = loadingSaveGame && MultiplayerSave::isLoadingSavedMatch();
 
 	// reset the frame counter
 	m_frame = 0;
@@ -1565,7 +1565,7 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 			GameSlot *slot = TheGameInfo->getSlot(i);
 
 			// GeneralsX @feature Bluejanis 15/12/2026 Nobody loads for human players that left before the match was saved.
-			const Bool hasLeftSavedMatch = isContinuingSavedMatch && slot && slot->lastFrameInGame() != 0;
+			const Bool hasLeftSavedMatch = isLoadingSavedMatch && slot && slot->lastFrameInGame() != 0;
 			if (!slot || !slot->isHuman() || hasLeftSavedMatch)
 			{
 				m_progressComplete[i] = TRUE;
@@ -2464,7 +2464,7 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 
 	updateLoadProgress(LOAD_PROGRESS_END);
 
-	if (!isContinuingSavedMatch)
+	if (!isLoadingSavedMatch)
 		waitForOtherPlayers();
 
 	// if we're in a load game, don't fade yet
@@ -2485,7 +2485,7 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 		}
 	}
 
-	if(m_loadScreen && !isContinuingSavedMatch)
+	if(m_loadScreen && !isLoadingSavedMatch)
 	{
 		TheMouse->setVisibility(TRUE);
 
@@ -2616,7 +2616,7 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 	// Turn off the UI
 	HideControlBar();
 #endif
-	if (!isContinuingSavedMatch)
+	if (!isLoadingSavedMatch)
 		TheWritableGlobalData->m_loadScreenRender = FALSE;	///< mark to resume rendering as normal
 
 #if defined(SAGE_USE_GAMESPY)
@@ -2721,9 +2721,9 @@ void GameLogic::loadMapINI( AsciiString mapName )
 	//
 	// if map name begins with a "SAVE_DIRECTORY\", then the map refers to a map
 	// that has been extracted from a save game file ... in that case we need to
-	// load the right map.ini for that map from another location
+	// load the right map.ini for that map, see getMapPathForOverrides
 	//
-	const AsciiString mapPath = TheGameState->getMapPathOfMapFiles(mapName);
+	const AsciiString mapPath = TheGameState->getMapPathForOverrides(mapName);
 
 	char filename[_MAX_PATH];
 	strlcpy(filename, mapPath.str(), ARRAY_SIZE(filename));

@@ -348,7 +348,7 @@ static void savePlayerInfo()
 				pref.setPreferredFaction(slot->getPlayerTemplate());
 				if (TheGameSpyGame->amIHost())
 				{
-					if (!MultiplayerSave::isSavedMatch(*TheGameSpyGame))
+					if (!MultiplayerSave::hasSelectedSave(*TheGameSpyGame))
 						pref.setPreferredMap(TheGameSpyGame->getMap());
           pref.setSuperweaponRestricted( TheGameSpyGame->getSuperweaponRestriction() != 0 );
           pref.setStartingCash( TheGameSpyGame->getStartingCash() );
@@ -1010,7 +1010,7 @@ static void StartPressed()
 		}
 
 		// GeneralsX @feature Bluejanis 15/12/2026 The teams of a saved match come from the save.
-		const Bool isSavedMatch = MultiplayerSave::isSavedMatch(*TheNGMPGame);
+		const Bool isSavedMatch = MultiplayerSave::hasSelectedSave(*TheNGMPGame);
 		const UnicodeString startProblem = isSavedMatch
 			? MultiplayerSave::getStartProblem(*TheNGMPGame) : LobbyTransfer::getStartProblem(*TheNGMPGame);
 		if (!startProblem.isEmpty())

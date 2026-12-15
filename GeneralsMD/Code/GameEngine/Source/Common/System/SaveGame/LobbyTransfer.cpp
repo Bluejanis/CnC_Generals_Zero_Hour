@@ -195,7 +195,7 @@ UnicodeString LobbyTransfer::getEventText(Event event, const AsciiString &mapPat
 	}
 }
 
-UnicodeString LobbyTransfer::getNextPeerText(const std::function<UnicodeString(PeerID)> &getName)
+UnicodeString LobbyTransfer::getNextPlayerStatusText(const std::function<UnicodeString(PeerID)> &getName)
 {
 	const Bool isSave = MultiplayerSave::isSaveFile(m_filePath);
 	for (const std::pair<const PeerID, Bool> &peer : m_hasFile)
@@ -244,10 +244,9 @@ void LobbyTransfer::start(Mode mode, const AsciiString &filePath, UnsignedInt cr
 	m_hasFile.clear();
 	m_reportedHasFile.clear();
 	m_lastAnnounceTime = now - NOTICE_INTERVAL;
-	m_lastServedTime = now;
-	m_wasServed = FALSE;
+	m_lastServedTime = now - ACTIVE_AFTER_REQUEST;
 	m_isRefused = FALSE;
-	m_isUnavailable = FALSE;
+	m_hasFailed = FALSE;
 	m_hasTimedOut = FALSE;
 	m_lastProgressTime = now;
 	m_lastConfirmTime = now - NOTICE_INTERVAL;
@@ -275,13 +274,13 @@ LobbyTransfer::Event LobbyTransfer::receive(const AsciiString &targetPath, Unsig
 		return EVENT_STARTED;
 	}
 
-	if (m_isUnavailable)
+	if (m_hasFailed)
 		return EVENT_NONE;
 
 	if (m_isRefused || (isComplete() && !storeReceivedFile()))
 	{
 		clearData();
-		m_isUnavailable = TRUE;
+		m_hasFailed = TRUE;
 		return EVENT_FAILED;
 	}
 	if (isComplete())
@@ -332,20 +331,19 @@ Bool LobbyTransfer::hasConfirmed(PeerID peer) const
 	return it != m_hasFile.end() && it->second;
 }
 
-Bool LobbyTransfer::isMissingFile(PeerID peer) const
+Bool LobbyTransfer::hasAnswered(PeerID peer) const
 {
-	const std::map<PeerID, Bool>::const_iterator it = m_hasFile.find(peer);
-	return it != m_hasFile.end() && !it->second;
+	return m_hasFile.find(peer) != m_hasFile.end();
 }
 
-Bool LobbyTransfer::isReceiving() const
+Bool LobbyTransfer::isReceivingFile() const
 {
-	return m_mode == MODE_RECEIVE && !m_isUnavailable && !m_hasTimedOut;
+	return m_mode == MODE_RECEIVE && !m_hasFailed && !m_hasTimedOut;
 }
 
 Bool LobbyTransfer::isActive() const
 {
-	return isReceiving() || (m_mode == MODE_OFFER && m_wasServed && timeGetTime() - m_lastServedTime < ACTIVE_AFTER_REQUEST);
+	return isReceivingFile() || (m_mode == MODE_OFFER && timeGetTime() - m_lastServedTime < ACTIVE_AFTER_REQUEST);
 }
 
 void LobbyTransfer::sendNotice(PeerID peer, UnsignedByte type, UnsignedInt nameCRC)
@@ -436,7 +434,6 @@ void LobbyTransfer::handleRequest(PeerID peer, const UnsignedByte *data, Int len
 		return;
 	}
 
-	m_wasServed = TRUE;
 	m_lastServedTime = timeGetTime();
 
 	for (Int i = 0; i < header.chunkCount; ++i)
@@ -573,13 +570,15 @@ Bool LobbyTransfer::storeReceivedFile()
 
 	if (!MultiplayerSave::isSaveFile(m_filePath))
 	{
+		if (!MapFiles::containsMap(original, m_filePath, m_crc) || !MapFiles::backUp(m_filePath))
+			return FALSE;
+
 		// The map cache does not notice that a map changed if the size of the file is the same.
 		AsciiString cacheKey = FileSystem::normalizePathSeparators(m_filePath);
 		cacheKey.toLower();
 		TheMapCache->erase(cacheKey);
 
-		std::vector<UnsignedByte> map;
-		return MapFiles::unpack(original, m_filePath, MapFiles::ALL) && readFile(m_filePath, map) && calculateCRC(map) == m_crc;
+		return MapFiles::unpack(original, m_filePath, MapFiles::ALL);
 	}
 
 	TheFileSystem->createDirectory(TheGameState->getSaveDirectory());

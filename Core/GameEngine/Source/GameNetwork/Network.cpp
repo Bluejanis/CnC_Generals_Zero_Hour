@@ -545,7 +545,7 @@ void Network::updateLogicFrame()
 			// Ideally this shouldn't be necessary, but I don't think its hurting anything by being here.
 			if (TheGameLogic->getFrame() == m_startFrame) {
 				m_localStatus = NETLOCALSTATUS_INGAME;
-				NetCommandList *netcmdlist = m_conMgr->getFrameCommandList(m_startFrame - 1); // clear out frame 0 since we skipped it
+				NetCommandList *netcmdlist = m_conMgr->getFrameCommandList(m_startFrame - 1); // clear out the frame before the start since we skipped it
 				deleteInstance(netcmdlist);
 			} else {
 				return;

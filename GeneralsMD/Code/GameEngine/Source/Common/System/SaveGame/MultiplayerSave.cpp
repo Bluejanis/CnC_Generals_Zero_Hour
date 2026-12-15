@@ -155,7 +155,7 @@ Int MultiplayerSaveInfo::getNeededHumanCount() const
 	return count;
 }
 
-Bool MultiplayerSave::isSavedMatch(const GameInfo &lobby)
+Bool MultiplayerSave::hasSelectedSave(const GameInfo &lobby)
 {
 	return isSaveFile(lobby.getMap());
 }
@@ -288,7 +288,7 @@ Bool MultiplayerSave::matchPlayersToSlots(const MultiplayerSaveInfo &info, const
 
 UnicodeString MultiplayerSave::getStartProblem(const GameInfo &lobby)
 {
-	if (!isSavedMatch(lobby))
+	if (!hasSelectedSave(lobby))
 		return UnicodeString::TheEmptyString;
 
 	MultiplayerSaveInfo info;
@@ -369,7 +369,7 @@ void MultiplayerSave::queueSavedMatch(const AsciiString &filePath, GameMode game
 	s_networkGameMode = gameMode;
 }
 
-Bool MultiplayerSave::isContinuingSavedMatch()
+Bool MultiplayerSave::isLoadingSavedMatch()
 {
 	return s_isLoading;
 }
