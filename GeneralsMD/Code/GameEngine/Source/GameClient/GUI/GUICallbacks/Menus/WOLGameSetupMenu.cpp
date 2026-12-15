@@ -193,6 +193,7 @@ static NameKeyType buttonBackID = NAMEKEY_INVALID;
 static NameKeyType buttonStartID = NAMEKEY_INVALID;
 static NameKeyType buttonChatID = NAMEKEY_INVALID;
 static NameKeyType buttonSelectMapID = NAMEKEY_INVALID;
+static NameKeyType buttonLoadGameID = NAMEKEY_INVALID;
 static NameKeyType windowMapID = NAMEKEY_INVALID;
 
 static NameKeyType windowMapSelectMapID = NAMEKEY_INVALID;
@@ -206,6 +207,7 @@ static GameWindow *parentWOLGameSetup = nullptr;
 static GameWindow *buttonBack = nullptr;
 static GameWindow *buttonStart = nullptr;
 static GameWindow *buttonSelectMap = nullptr;
+static GameWindow *buttonLoadGame = nullptr;
 static GameWindow *buttonChat = nullptr;
 static GameWindow *textEntryChat = nullptr;
 static GameWindow *textEntryMapDisplay = nullptr;
@@ -1257,7 +1259,7 @@ void WOLDisplayGameOptions()
 	const MapMetaData *md = TheMapCache->findMap(theGame->getMap());
 	if (md && localSlot && localSlot->hasMap())
 	{
-		GadgetStaticTextSetText(textEntryMapDisplay, md->m_displayName);
+		GadgetStaticTextSetText(textEntryMapDisplay, md->m_savedMatch ? md->m_savedMatch->description : md->m_displayName);
 	}
 	else
 	{
@@ -1454,6 +1456,11 @@ void InitWOLGameGadgets()
   // It is NOT a real setting in GameSpyGameOptionsMenu.wnd
   if (checkBoxLimitArmies)
 	checkBoxLimitArmies->winEnable(FALSE);
+
+	// GeneralsX @feature Bluejanis 15/12/2026 Select a saved match in place of a map.
+	buttonLoadGameID = TheNameKeyGenerator->nameToKey( "GameSpyGameOptionsMenu.wnd:ButtonLoadGame" );
+	buttonLoadGame = CreateLoadGameButton( buttonSelectMap, windowMap, textEntryMapDisplay, "GameSpyGameOptionsMenu.wnd:ButtonLoadGame" );
+
   // Ditto use stats
   checkBoxUseStats->winEnable( false );
   Int isUsingStats = TheGameSpyInfo && TheGameSpyInfo->getCurrentStagingRoom() ? TheGameSpyInfo->getCurrentStagingRoom()->getUseStats() : 0;
@@ -1616,6 +1623,7 @@ void DeinitWOLGameGadgets()
 	parentWOLGameSetup = nullptr;
 	buttonChat = nullptr;
 	buttonSelectMap = nullptr;
+	buttonLoadGame = nullptr;
 	buttonStart = nullptr;
 	buttonBack = nullptr;
 	listboxGameSetupChat = nullptr;
@@ -1873,6 +1881,7 @@ void WOLGameSetupMenuInit( WindowLayout *layout, void *userData )
 		buttonStart->winSetText(TheGameText->fetch("GUI:Accept"));
 		buttonStart->winEnable( FALSE );
 		buttonSelectMap->winEnable( FALSE );
+		buttonLoadGame->winEnable( FALSE );
     checkBoxLimitSuperweapons->winEnable( FALSE ); // Can look but only host can touch
     comboBoxStartingCash->winEnable( FALSE );      // Ditto
 		initialAcceptEnable = FALSE;
@@ -2049,6 +2058,7 @@ void WOLGameSetupMenuUpdate( WindowLayout * layout, void *userData)
 					buttonStart->winEnable(TRUE);
 				}
 				if (buttonSelectMap) buttonSelectMap->winEnable(TRUE);
+				if (buttonLoadGame) buttonLoadGame->winEnable(TRUE);
 				if (comboBoxStartingCash) comboBoxStartingCash->winEnable(TRUE);
 				if (checkBoxLimitSuperweapons) checkBoxLimitSuperweapons->winEnable(TRUE);
 				initialAcceptEnable = TRUE;
@@ -2064,6 +2074,7 @@ void WOLGameSetupMenuUpdate( WindowLayout * layout, void *userData)
 					buttonStart->winEnable(TRUE);
 				}
 				if (buttonSelectMap) buttonSelectMap->winEnable(TRUE);
+				if (buttonLoadGame) buttonLoadGame->winEnable(TRUE);
 				if (comboBoxStartingCash) comboBoxStartingCash->winEnable(TRUE);
 				if (checkBoxLimitSuperweapons) checkBoxLimitSuperweapons->winEnable(TRUE);
 				initialAcceptEnable = TRUE;
@@ -2157,6 +2168,18 @@ void WOLGameSetupMenuUpdate( WindowLayout * layout, void *userData)
 
 			TheNGMPGame->startGame(0);
 		}
+	}
+
+	if (TheNGMPGame && initDone)
+	{
+		UnicodeString message;
+		if (TheNGMPGame->updateSaveTransfer(message))
+		{
+			WOLDisplaySlotList();
+			WOLDisplayGameOptions();
+		}
+		if (!message.isEmpty())
+			GadgetListBoxAddEntryText(listboxGameSetupChat, message, GameSpyColor[GSCOLOR_DEFAULT], -1, -1);
 	}
 #endif
 
@@ -3387,10 +3410,21 @@ WindowMsgHandledType WOLGameSetupMenuSystem( GameWindow *window, UnsignedInt msg
 #endif
 					}
 				}
-				else if ( controlID == buttonSelectMapID )
+				else if ( controlID == buttonSelectMapID || controlID == buttonLoadGameID )
 				{
+					Bool showSavedMatches = controlID == buttonLoadGameID;
+#if defined(SAGE_USE_NGMP) && !defined(GENERALS_ONLINE_ALLOW_ALL_SETTINGS_FOR_STATS_MATCHES)
+					if (showSavedMatches && TheNGMPGame && TheNGMPGame->getUseStats())
+					{
+						GadgetListBoxAddEntryText(listboxGameSetupChat,
+							TheGameText->FETCH_OR_SUBSTITUTE("GUI:MultiplayerSaveNoStats",
+								L"This lobby records statistics. To continue a saved match, create a lobby without them."),
+							GameSpyColor[GSCOLOR_DEFAULT], -1, -1);
+						break;
+					}
+#endif
 					WOLMapSelectLayout = TheWindowManager->winCreateLayout( "Menus/WOLMapSelectMenu.wnd" );
-					WOLMapSelectLayout->runInit();
+					WOLMapSelectLayout->runInit( &showSavedMatches );
 					WOLMapSelectLayout->hide( FALSE );
 					WOLMapSelectLayout->bringForward();
 				}
@@ -3406,18 +3440,10 @@ WindowMsgHandledType WOLGameSetupMenuSystem( GameWindow *window, UnsignedInt msg
 					}
 					else
 					{
-						// GeneralsX @feature Bluejanis 15/12/2026 A save is not transferred like a map, so do not accept without it.
-						if (pLobbyInterface != nullptr)
-						{
-							const AsciiString mapName = pLobbyInterface->GetCurrentLobby().map_name.c_str();
-							if (MultiplayerSave::isDisplayName(mapName) && (!TheMapCache || !TheMapCache->findMap(mapName)))
-							{
-								const UnicodeString text = TheGameText->FETCH_OR_SUBSTITUTE("GUI:MultiplayerSaveMissing",
-									L"You do not have this save. Copy the save file of the host to your Save folder and reopen the lobby.");
-								GadgetListBoxAddEntryText(listboxGameSetupChat, text, GameSpyColor[GSCOLOR_DEFAULT], -1, -1);
-								break;
-							}
-						}
+						// GeneralsX @feature Bluejanis 15/12/2026 The save must be here before the player can accept.
+						if (TheNGMPGame && MultiplayerSave::isSaveFile(TheNGMPGame->getMap()) && TheNGMPGame->getLocalSlotNum() >= 0 &&
+							!TheNGMPGame->getSlot(TheNGMPGame->getLocalSlotNum())->hasMap())
+							break;
 
 						if (TheNGMPGame)
 						{

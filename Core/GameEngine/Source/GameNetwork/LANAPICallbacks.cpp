@@ -150,6 +150,15 @@ void LANAPI::OnAccept( UnsignedInt playerIP, Bool status )
 	}
 }
 
+static Bool isSavedMatch(const GameInfo &game)
+{
+#if RTS_ZEROHOUR
+	return MultiplayerSave::isSaveFile(game.getMap());
+#else
+	return FALSE;
+#endif
+}
+
 void LANAPI::OnHasMap( UnsignedInt playerIP, Bool status )
 {
 	if( AmIHost() )
@@ -163,7 +172,12 @@ void LANAPI::OnHasMap( UnsignedInt playerIP, Bool status )
 				break;
 			}
 		}
-		if (i != MAX_SLOTS )
+		if (i != MAX_SLOTS && isSavedMatch(*m_currentGame))
+		{
+			// The host does not start before everyone has the save, so there is no need to warn him.
+			lanUpdateSlotList();
+		}
+		else if (i != MAX_SLOTS )
 		{
 			UnicodeString mapDisplayName;
 			const MapMetaData *mapData = TheMapCache->findMap( m_currentGame->getMap() );
@@ -201,15 +215,6 @@ void LANAPI::OnGameStartTimer( Int seconds )
 	else
 		text.format(TheGameText->fetch("LAN:GameStartTimerPlural"), seconds);
 	OnChat(L"SYSTEM", m_localIP, text, LANCHAT_SYSTEM);
-}
-
-static Bool isSavedMatch(const GameInfo &game)
-{
-#if RTS_ZEROHOUR
-	return MultiplayerSave::isSaveFile(game.getMap());
-#else
-	return FALSE;
-#endif
 }
 
 void LANAPI::OnGameStart()
@@ -544,6 +549,10 @@ void LANAPI::OnPlayerJoin( Int slot, UnicodeString playerName )
 	{
 		// Someone New Joined.. lets reset the accepts
 		m_currentGame->resetAccepted();
+
+		// He tells us when he has the save. Until then we must not start.
+		if (isSavedMatch(*m_currentGame))
+			m_currentGame->getSlot(slot)->setMapAvailability(FALSE);
 
 		// Send out the game options
 		RequestGameOptions(GenerateGameOptionsString(), true);

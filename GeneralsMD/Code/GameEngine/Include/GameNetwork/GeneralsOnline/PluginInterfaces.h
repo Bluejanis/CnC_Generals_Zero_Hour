@@ -18,7 +18,8 @@ enum class ENetworkChannels : uint8_t
 {
     Game = 0,
     Anticheat,
-    Signalling
+    Signalling,
+    SaveTransfer
 };
 
 enum class EPacketReliability : int32_t

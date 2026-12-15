@@ -1201,6 +1201,9 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options, Int simulat
   Money startingCash = TheGlobalData->m_defaultStartingCash;
   UnsignedShort restriction = 0; // Always the default
 
+#if RTS_ZEROHOUR
+	Bool isSave = FALSE;
+#endif
 	Bool sawMap = FALSE;
 	Bool sawMapCRC = FALSE;
 	Bool sawMapSize = FALSE;
@@ -1273,7 +1276,8 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options, Int simulat
 			legacyPortableMapPath.concat(TheMapCache->getMapExtension());
 
 #if RTS_ZEROHOUR
-			if (MultiplayerSave::isPortableSavePath(portableMapPath))
+			isSave = MultiplayerSave::isPortableSavePath(portableMapPath);
+			if (isSave)
 				legacyPortableMapPath = portableMapPath;
 #endif
 
@@ -1738,6 +1742,11 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options, Int simulat
 		for(Int i = 0; i<MAX_SLOTS; i++)
 			game->setSlot(i,newSlot[i]);
 
+#if RTS_ZEROHOUR
+		// GeneralsX @feature Bluejanis 15/12/2026 The same save can have a different name here.
+		if (isSave)
+			mapName = MultiplayerSave::findFile(mapName, mapCRC);
+#endif
 		game->setMap(mapName);
 		game->setMapCRC(mapCRC);
 		game->setMapSize(mapSize);

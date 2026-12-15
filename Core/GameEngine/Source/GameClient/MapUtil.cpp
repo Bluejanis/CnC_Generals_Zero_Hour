@@ -492,7 +492,7 @@ void MapCache::updateSavedMatches()
 
 	for (MapCache::iterator it = begin(); it != end(); ++it)
 	{
-		if (it->second.m_isSavedMatch)
+		if (it->second.m_savedMatch)
 			it->second.m_doesExist = FALSE;
 	}
 
@@ -513,7 +513,7 @@ void MapCache::updateSavedMatches()
 	for (MapCache::iterator it = begin(); it != end();)
 	{
 		MapCache::iterator current = it++;
-		if (current->second.m_isSavedMatch && !current->second.m_doesExist)
+		if (current->second.m_savedMatch && !current->second.m_doesExist)
 			erase(current);
 	}
 #endif
@@ -570,7 +570,7 @@ void MapCache::addSavedMatch(const AsciiString &filePath, const AsciiString &key
 		md.m_waypoints.m_numStartSpots = MAX_SLOTS;
 	}
 
-	md.m_isSavedMatch = TRUE;
+	md.m_savedMatch = std::make_shared<MultiplayerSaveInfo>(info);
 	md.m_originalMapName = originalMapPath;
 	md.m_fileName = filePath;
 	md.m_nameLookupTag.clear();
@@ -897,7 +897,6 @@ struct MapListBoxData
 		, mapToSelect()
 		, selectionIndex(0) // always select *something*
 		, isMultiplayer(false)
-		, includeSavedMatches(false)
 	{
 	}
 
@@ -915,7 +914,6 @@ struct MapListBoxData
 	AsciiString mapToSelect;
 	Int selectionIndex;
 	Bool isMultiplayer;
-	Bool includeSavedMatches;
 	std::vector<AsciiString> extraMapDirs;
 };
 
@@ -927,7 +925,7 @@ static Bool addMapToMapListbox(
 	const MapMetaData& mapMetaData)
 {
 	// GeneralsX @bugfix fbraz3 23/11/2026 Include extra platform user map directories (e.g. Documents/Maps) in custom-map filtering
-	Bool matchesDir = mapName.startsWithNoCase(mapDir.str()) || (mapMetaData.m_isSavedMatch && lbData.includeSavedMatches);
+	Bool matchesDir = mapName.startsWithNoCase(mapDir.str());
 	if (!matchesDir)
 	{
 		for (const auto& extraDir : lbData.extraMapDirs)
@@ -1070,7 +1068,7 @@ static Bool addMapCollectionToMapListbox(
 //-------------------------------------------------------------------------------------------------
 /** Load the listbox with all the map files available to play */
 //-------------------------------------------------------------------------------------------------
-Int populateMapListboxNoReset( GameWindow *listbox, Bool useSystemMaps, Bool isMultiplayer, AsciiString mapToSelect, Bool includeSavedMatches )
+Int populateMapListboxNoReset( GameWindow *listbox, Bool useSystemMaps, Bool isMultiplayer, AsciiString mapToSelect )
 {
 	if(!TheMapCache)
 		return -1;
@@ -1114,7 +1112,6 @@ Int populateMapListboxNoReset( GameWindow *listbox, Bool useSystemMaps, Bool isM
 			extraDir.toLower();
 			lbData.extraMapDirs.push_back(extraDir);
 		}
-		lbData.includeSavedMatches = includeSavedMatches;
 	}
 	mapDir.toLower();
 
@@ -1160,7 +1157,7 @@ Int populateMapListboxNoReset( GameWindow *listbox, Bool useSystemMaps, Bool isM
 //-------------------------------------------------------------------------------------------------
 /** Load the listbox with all the map files available to play */
 //-------------------------------------------------------------------------------------------------
-Int populateMapListbox( GameWindow *listbox, Bool useSystemMaps, Bool isMultiplayer, AsciiString mapToSelect, Bool includeSavedMatches )
+Int populateMapListbox( GameWindow *listbox, Bool useSystemMaps, Bool isMultiplayer, AsciiString mapToSelect )
 {
 	if(!TheMapCache)
 		return -1;
@@ -1171,7 +1168,7 @@ Int populateMapListbox( GameWindow *listbox, Bool useSystemMaps, Bool isMultipla
 	// reset the listbox content
 	GadgetListBoxReset( listbox );
 
-	return populateMapListboxNoReset( listbox, useSystemMaps, isMultiplayer, mapToSelect, includeSavedMatches );
+	return populateMapListboxNoReset( listbox, useSystemMaps, isMultiplayer, mapToSelect );
 }
 
 
@@ -1201,7 +1198,7 @@ AsciiString getDefaultMap( Bool isMultiplayer )
 	MapCache::iterator it = TheMapCache->begin();
 	for (; it != TheMapCache->end(); ++it)
 	{
-		if (isMultiplayer == it->second.m_isMultiplayer && !it->second.m_isSavedMatch)
+		if (isMultiplayer == it->second.m_isMultiplayer && !it->second.m_savedMatch)
 		{
 			return it->first;
 		}
@@ -1417,7 +1414,7 @@ Image *getMapPreviewImage( AsciiString mapName )
 	if (TheMapCache)
 	{
 		const MapMetaData *mapData = TheMapCache->findMap(mapName);
-		if (mapData && mapData->m_isSavedMatch && !mapData->m_originalMapName.isEmpty())
+		if (mapData && mapData->m_savedMatch && !mapData->m_originalMapName.isEmpty())
 			mapName = mapData->m_originalMapName;
 	}
 

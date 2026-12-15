@@ -39,7 +39,8 @@ public:
 	static Bool isNetworkGameRequested();
 
 	// Plays a LAN match against other processes or machines and prints checksums. All players give orders.
-	// The map of the match can also be a multiplayer save. The LAN lobby itself is not part of the test.
+	// The map of the match can also be a multiplayer save. With -syncTestLobby the match starts from a LAN lobby, where the
+	// host offers the map or save and the other players accept as soon as they have it.
 	// Returns the exit code of the process.
 	static int runNetworkGame();
 };

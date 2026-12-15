@@ -28,6 +28,8 @@
 
 #pragma once
 
+#include <memory>
+
 #include "GameNetwork/Transport.h"
 #include "GameNetwork/NetworkInterface.h"
 #include "GameNetwork/NetworkDefs.h"
@@ -49,6 +51,7 @@ static const Int m_lanMaxOptionsLength = MAX_LANAPI_PACKET_SIZE - ( 8 + (g_lanGa
 static const Int g_maxSerialLength = 23; // including the trailing '\0'
 
 struct LANMessage;
+class SaveTransfer;
 
 /**
  * The LANAPI class is used to instantiate a singleton which
@@ -183,6 +186,8 @@ struct LANMessage
 		MSG_REQUEST_GAME_INFO,	///< For direct connect, get the game info from a specific IP Address
 		// GeneralsX @feature Codex 22/11/2026 Older hosts must never allocate a slot for a 60 Hz client.
 		MSG_REQUEST_JOIN_60HZ,
+
+		MSG_SAVE_TRANSFER,			///< A piece of the selected save, or the request for it
 	} messageType;
 #ifdef RTS_EXPERIMENTAL_60HZ_SIMULATION
 	static constexpr Type localJoinRequest = MSG_REQUEST_JOIN_60HZ;
@@ -282,6 +287,13 @@ struct LANMessage
 			char options[m_lanMaxOptionsLength+1];
 		} GameOptions;
 		static_assert(ARRAY_SIZE(GameOptions.options) > m_lanMaxOptionsLength, "GameOptions.options buffer must be larger than m_lanMaxOptionsLength");
+
+		// GeneralsX @feature Bluejanis 15/12/2026 SaveTransfer is sent with SAVE_TRANSFER
+		struct
+		{
+			UnsignedShort length;
+			UnsignedByte data[m_lanMaxOptionsLength+1-sizeof(UnsignedShort)];
+		} SaveTransfer;
 
 	};
 #ifdef RTS_EXPERIMENTAL_60HZ_SIMULATION
@@ -421,6 +433,10 @@ protected:
 
 	Bool								m_isActive;			///< is the game currently active?
 
+#if RTS_ZEROHOUR
+	std::unique_ptr<SaveTransfer> m_saveTransfer;	///< Copies the selected save from the host to the other players
+#endif
+
 protected:
 	void sendMessage(LANMessage *msg, UnsignedInt ip = 0); // Convenience function
 	void removePlayer(LANPlayer *player);
@@ -446,5 +462,10 @@ protected:
 	void handleGameStartTimer( LANMessage *msg, UnsignedInt senderIP );
 	void handleGameOptions( LANMessage *msg, UnsignedInt senderIP );
 	void handleInActive( LANMessage *msg, UnsignedInt senderIP );
+#if RTS_ZEROHOUR
+	void handleSaveTransfer( LANMessage *msg, UnsignedInt senderIP );
+	void updateSaveTransfer();
+	void sendSaveTransferMessage( UnsignedInt ip, const UnsignedByte *data, Int length );
+#endif
 
 };

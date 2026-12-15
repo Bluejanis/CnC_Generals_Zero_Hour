@@ -1073,6 +1073,7 @@ GlobalData::GlobalData()
 	m_syncTestLoadName.clear();
 	m_syncTestFrames = 0;
 	m_syncTestNetPlayers.clear();
+	m_syncTestLobbyHost.clear();
 	m_syncTestNetMap.clear();
 	m_syncTestLocalSlot = -1;
 

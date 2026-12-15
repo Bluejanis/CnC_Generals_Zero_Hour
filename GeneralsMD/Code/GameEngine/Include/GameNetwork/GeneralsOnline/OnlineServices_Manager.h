@@ -295,6 +295,7 @@ private:
 
     // Staging room state
     int64_t m_currentLobbyId = -1;
+    bool m_usedLobbyPassword = false; // We created or joined the current lobby with a password
     int64_t m_hostUserId = -1;
     bool m_isLobbyOwner = false;
     std::string m_turnUsername;

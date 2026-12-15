@@ -832,6 +832,17 @@ Int parseSyncTestNet(char *args[], int num)
 	return 1;
 }
 
+Int parseSyncTestLobby(char *args[], int num)
+{
+	if (num > 4)
+	{
+		TheWritableGlobalData->m_syncTestLobbyHost = args[2];
+		args[2] = args[1];
+		return parseSyncTestNet(args + 1, num - 1) + 1;
+	}
+	return 1;
+}
+
 Int parseSyncTestSlot(char *args[], int num)
 {
 	if (num > 1)
@@ -1328,6 +1339,9 @@ static CommandLineParam paramsForStartup[] =
 	// GeneralsX @feature Bluejanis 15/12/2026 Test multiplayer saves, only with -headless.
 	// -syncTestNet <players> <map or name.sav> <frames>: play a LAN match, for example with the players "Anna@10.0.0.1,ai,Ben@10.0.0.2".
 	{ "-syncTestNet", parseSyncTestNet },
+
+	// -syncTestLobby <name@ip> <host ip> <map or name.sav> <frames>: host or join a LAN lobby on port 8086 and play its match.
+	{ "-syncTestLobby", parseSyncTestLobby },
 #endif
 };
 

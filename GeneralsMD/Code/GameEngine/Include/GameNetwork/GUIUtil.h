@@ -27,6 +27,7 @@
 
 #pragma once
 
+class AsciiString;
 class GameWindow;
 class GameInfo;
 
@@ -50,3 +51,11 @@ void EnableAcceptControls(Bool Enabled, GameInfo *myGame, GameWindow *comboPlaye
 										GameWindow *comboColor[], GameWindow *comboPlayerTemplate[],
 										GameWindow *comboTeam[], GameWindow *buttonAccept[], GameWindow *buttonStart,
 										GameWindow *buttonMapStartPosition[], Int slotNum = -1);
+
+// GeneralsX @feature Bluejanis 15/12/2026 Select a saved match in a network lobby.
+// Moves Select Map up and shrinks the map preview to make room, unless the button exists already.
+GameWindow *CreateLoadGameButton( GameWindow *buttonSelectMap, GameWindow *windowMap, GameWindow *textEntryMapDisplay, const char *name );
+
+// Turns a map selection screen into a list of the saved matches.
+void ShowSavedMatches( GameWindow *parent, GameWindow *listbox, GameWindow *radioButtonSystemMaps,
+										GameWindow *radioButtonUserMaps, const AsciiString &selectedMap );

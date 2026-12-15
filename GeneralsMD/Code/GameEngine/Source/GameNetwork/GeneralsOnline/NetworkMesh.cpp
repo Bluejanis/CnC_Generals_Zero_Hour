@@ -538,6 +538,16 @@ void NetworkMesh::SendACPacket(uint32_t userID, const void* pData, uint32_t data
 	}
 }
 
+void NetworkMesh::SendSaveTransferPacket(int64_t userID, const void* pData, uint32_t dataLen)
+{
+	std::lock_guard<std::recursive_mutex> lock(m_mapConnectionsMutex);
+	auto it = m_mapConnections.find(userID);
+	if (it != m_mapConnections.end())
+	{
+		it->second.SendPacket(ENetworkChannels::SaveTransfer, pData, dataLen);
+	}
+}
+
 void NetworkMesh::StartConnectionSignalling(const char* szMiddlewareID, int64_t remoteUserID, uint16_t preferredPort)
 {
 	std::lock_guard<std::recursive_mutex> lock(m_mapConnectionsMutex);
@@ -802,12 +812,17 @@ int PlayerConnection::SendGamePacket(void* pBuffer, uint32_t totalDataSize)
 
 void PlayerConnection::SendACPacket(const void* pData, uint32_t dataLen)
 {
+	SendPacket(ENetworkChannels::Anticheat, pData, dataLen);
+}
+
+void PlayerConnection::SendPacket(ENetworkChannels channel, const void* pData, uint32_t dataLen)
+{
 	if (dataLen == 0 || pData == nullptr || m_hSteamConnection == k_HSteamNetConnection_Invalid || !SteamNetworkingSockets())
 	{
 		return;
 	}
 	std::vector<uint8_t> vecData(dataLen + 1);
-	vecData[0] = static_cast<uint8_t>(ENetworkChannels::Anticheat);
+	vecData[0] = static_cast<uint8_t>(channel);
 	std::memcpy(vecData.data() + 1, pData, dataLen);
 
 	SteamNetworkingSockets()->SendMessageToConnection(
@@ -955,6 +970,10 @@ void NetworkMesh::SendACPacket(uint32_t, const void*, uint32_t)
 {
 }
 
+void NetworkMesh::SendSaveTransferPacket(int64_t, const void*, uint32_t)
+{
+}
+
 void NetworkMesh::StartConnectionSignalling(const char*, int64_t remoteUserID, uint16_t preferredPort)
 {
 	fprintf(stderr, "[NGMP ERROR] StartConnectionSignalling called for target_user_id=%lld port=%u, but SAGE_USE_GAMENETWORKINGSOCKETS is disabled!\n",
@@ -1013,6 +1032,10 @@ int PlayerConnection::SendGamePacket(void*, uint32_t)
 }
 
 void PlayerConnection::SendACPacket(const void*, uint32_t)
+{
+}
+
+void PlayerConnection::SendPacket(ENetworkChannels, const void*, uint32_t)
 {
 }
 

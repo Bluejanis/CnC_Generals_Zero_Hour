@@ -512,7 +512,7 @@ static Bool needsMultiplayerLobby( const AsciiString &filename )
 	MessageBoxOk(
 		TheGameText->FETCH_OR_SUBSTITUTE( "GUI:MultiplayerSaveTitle", L"MULTIPLAYER SAVE" ),
 		TheGameText->FETCH_OR_SUBSTITUTE( "GUI:MultiplayerSaveNeedsLobby",
-			L"This match has several players. To continue it, create a multiplayer game and select this save under \"Unofficial Maps\"." ),
+			L"This match has several players. To continue it, create a multiplayer game and select this save with \"Load Game\"." ),
 		nullptr );
 	return TRUE;
 }

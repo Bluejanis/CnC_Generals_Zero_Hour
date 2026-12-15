@@ -35,6 +35,10 @@
 #include "GameClient/MapUtil.h"
 #include "Common/UserPreferences.h"
 #include "GameLogic/GameLogic.h"
+#if RTS_ZEROHOUR
+#include "Common/MultiplayerSave.h"
+#include "Common/SaveTransfer.h"
+#endif
 
 #include "GameNetwork/LANInterfaceDevice.h"
 
@@ -88,6 +92,17 @@ LANAPI::LANAPI() : m_transport(nullptr)
 	m_lastUpdate = 0;
 	m_transport = new Transport;
 	m_isActive = TRUE;
+
+#if RTS_ZEROHOUR
+	SaveTransfer::Limits limits;
+	limits.maxMessageLength = sizeof(LANMessage::SaveTransfer.data);
+	limits.maxRequestedChunks = 24;
+	limits.resendDelay = 300;
+	m_saveTransfer = std::make_unique<SaveTransfer>(limits,
+		[this](SaveTransfer::PeerID peer, const UnsignedByte *data, Int length) {
+			sendSaveTransferMessage(static_cast<UnsignedInt>(peer), data, length);
+		});
+#endif
 }
 
 LANAPI::~LANAPI()
@@ -278,6 +293,18 @@ void LANAPI::sendMessage(LANMessage *msg, UnsignedInt ip /* = 0 */)
 }
 
 
+#if RTS_ZEROHOUR
+void LANAPI::sendSaveTransferMessage( UnsignedInt ip, const UnsignedByte *data, Int length )
+{
+	LANMessage msg;
+	fillInLANMessage( &msg );
+	msg.messageType = LANMessage::MSG_SAVE_TRANSFER;
+	msg.SaveTransfer.length = static_cast<UnsignedShort>(length);
+	memcpy(msg.SaveTransfer.data, data, length);
+	m_transport->queueSend(ip, lobbyPort, (unsigned char *)&msg, sizeof(msg));
+}
+#endif
+
 AsciiString GetMessageTypeString(UnsignedInt type)
 {
 	AsciiString returnString;
@@ -397,7 +424,11 @@ void LANAPI::update()
 {
 	if(LANbuttonPushed)
 		return;
-	static const UnsignedInt LANAPIUpdateDelay = 200;
+	UnsignedInt LANAPIUpdateDelay = 200;
+#if RTS_ZEROHOUR
+	if (m_saveTransfer->isActive())
+		LANAPIUpdateDelay = 0;
+#endif
 	UnsignedInt now = timeGetTime();
 
 	if( now > m_lastUpdate + LANAPIUpdateDelay)
@@ -514,6 +545,12 @@ void LANAPI::update()
 			case LANMessage::MSG_INACTIVE:		// someone is telling us that we're inactive.
 				handleInActive( msg, senderIP );
 				break;
+#if RTS_ZEROHOUR
+			case LANMessage::MSG_SAVE_TRANSFER:
+				if (m_transport->m_inBuffer[i].length == sizeof(LANMessage))
+					handleSaveTransfer( msg, senderIP );
+				break;
+#endif
 
 			default:
 				DEBUG_LOG(("Unknown LAN message type %d", msg->messageType));
@@ -531,6 +568,11 @@ void LANAPI::update()
 	}
 	if(LANbuttonPushed)
 		return;
+
+#if RTS_ZEROHOUR
+	updateSaveTransfer();
+#endif
+
 	// Send out periodic I'm Here messages
 	if (now > s_resendDelta + m_lastResendTime)
 	{
@@ -562,6 +604,11 @@ void LANAPI::update()
 				RequestGameOptions( text, true );
 #endif
 				RequestGameOptions( "HELLO", false );
+#if RTS_ZEROHOUR
+				// The host does not start before he knows that everyone has the save, and a single message can get lost.
+				if (MultiplayerSave::isSaveFile(m_currentGame->getMap()))
+					RequestHasMap();
+#endif
 			}
 		}
 		else if (m_currentGame)
@@ -878,6 +925,20 @@ void LANAPI::RequestAccept()
 	sendMessage(&msg);
 }
 
+// This identifies the map that a MSG_MAP_AVAILABILITY is about.
+UnsignedInt getMapStatusCRC(const GameInfo &game)
+{
+#if RTS_ZEROHOUR
+	// The same save can have different names on different machines.
+	if (MultiplayerSave::isSaveFile(game.getMap()))
+		return game.getMapCRC();
+#endif
+	CRC mapNameCRC;
+	AsciiString portableMapName = TheGameState->realMapPathToPortableMapPath(game.getMap());
+	mapNameCRC.computeCRC(portableMapName.str(), portableMapName.getLength());
+	return mapNameCRC.get();
+}
+
 void LANAPI::RequestHasMap()
 {
 	if (m_inLobby || !m_currentGame)
@@ -889,12 +950,13 @@ void LANAPI::RequestHasMap()
 	msg.MapStatus.hasMap = m_currentGame->getSlot(m_currentGame->getLocalSlotNum())->hasMap();
 	// GeneralsX @bugfix BenderAI 13/02/2026 Use CopyWcharToWindowsWideChar (fighter19 pattern)
 	CopyWcharToWindowsWideChar(msg.MapStatus.gameName, m_currentGame->getName().str(), ARRAY_SIZE(msg.MapStatus.gameName) - 1);
-	CRC mapNameCRC;
-//mapNameCRC.computeCRC(m_currentGame->getMap().str(), m_currentGame->getMap().getLength());
-	AsciiString portableMapName = TheGameState->realMapPathToPortableMapPath(m_currentGame->getMap());
-	mapNameCRC.computeCRC(portableMapName.str(), portableMapName.getLength());
-	msg.MapStatus.mapCRC = mapNameCRC.get();
+	msg.MapStatus.mapCRC = getMapStatusCRC(*m_currentGame);
 	sendMessage(&msg);
+
+#if RTS_ZEROHOUR
+	if (MultiplayerSave::isSaveFile(m_currentGame->getMap()))
+		return; // It is copied now, see updateSaveTransfer
+#endif
 
 	if (!msg.MapStatus.hasMap)
 	{

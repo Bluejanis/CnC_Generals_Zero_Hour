@@ -29,6 +29,8 @@
 
 #pragma once
 
+#include <memory>
+
 #include "Common/AsciiString.h"
 #include "Common/UnicodeString.h"
 
@@ -41,6 +43,7 @@ struct FileInfo;
 class Image;
 class DataChunkInput;
 struct DataChunkInfo;
+struct MultiplayerSaveInfo;
 // This matches the windows timestamp.
 enum { SUPPLY_TECH_SIZE = 15};
 typedef std::list <ICoord2D> ICoord2DList;
@@ -89,8 +92,8 @@ public:
 	Coord3DList m_techPositions;
 	AsciiString m_fileName;
 
-	// GeneralsX @feature Bluejanis 15/12/2026 Network lobbies offer multiplayer saves like maps.
-	Bool m_isSavedMatch = FALSE;
+	// GeneralsX @feature Bluejanis 15/12/2026 A network lobby can select a multiplayer save in place of a map.
+	std::shared_ptr<const MultiplayerSaveInfo> m_savedMatch;	///< Null for real maps
 	AsciiString m_originalMapName;	///< The map of the saved match, if this is one
 };
 
@@ -145,8 +148,8 @@ extern TechAndSupplyImages TheSupplyAndTechImageLocations;
 // TheSuperHackers @refactor xezon 28/11/2025 Refactors the map list population implementation
 // by breaking it into smaller pieces to make it more maintainable.
 
-Int populateMapListbox( GameWindow *listbox, Bool useSystemMaps, Bool isMultiplayer, AsciiString mapToSelect = AsciiString::TheEmptyString, Bool includeSavedMatches = FALSE );		/// Read a list of maps from the run directory and fill in the listbox.  Return the selected index
-Int populateMapListboxNoReset( GameWindow *listbox, Bool useSystemMaps, Bool isMultiplayer, AsciiString mapToSelect = AsciiString::TheEmptyString, Bool includeSavedMatches = FALSE );		/// Read a list of maps from the run directory and fill in the listbox.  Return the selected index
+Int populateMapListbox( GameWindow *listbox, Bool useSystemMaps, Bool isMultiplayer, AsciiString mapToSelect = AsciiString::TheEmptyString );		/// Read a list of maps from the run directory and fill in the listbox.  Return the selected index
+Int populateMapListboxNoReset( GameWindow *listbox, Bool useSystemMaps, Bool isMultiplayer, AsciiString mapToSelect = AsciiString::TheEmptyString );		/// Read a list of maps from the run directory and fill in the listbox.  Return the selected index
 Bool isValidMap( AsciiString mapName, Bool isMultiplayer );						/// Validate a map
 Image *getMapPreviewImage( AsciiString mapName );
 AsciiString getDefaultMap( Bool isMultiplayer );											/// Find a valid map

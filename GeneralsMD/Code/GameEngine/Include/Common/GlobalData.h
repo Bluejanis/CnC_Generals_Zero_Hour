@@ -430,6 +430,7 @@ public:
 	AsciiString m_syncTestLoadName;		///< Save file to load and run while printing checksums
 	UnsignedInt m_syncTestFrames;			///< Number of logic frames to run the loaded save or the network game for
 	AsciiString m_syncTestNetPlayers;	///< Players of the network game to play
+	AsciiString m_syncTestLobbyHost;	///< Address of the host if the network game starts from a LAN lobby
 	AsciiString m_syncTestNetMap;			///< Map or save of the network game to play
 	Int m_syncTestLocalSlot;					///< Slot to play as in the loaded save, or -1 for the slot that saved
 

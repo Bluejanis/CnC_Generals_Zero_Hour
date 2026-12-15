@@ -1,6 +1,7 @@
 // GeneralsX @feature GeneralsOnline NGMPGame header
 #pragma once
 
+#include "Common/SaveTransfer.h"
 #include "GameNetwork/GameInfo.h"
 #include "GameNetwork/GeneralsOnline/NGMP_types.h"
 
@@ -82,6 +83,14 @@ private:
 	int64_t m_countdownStartTime = -1;
 	int64_t m_countdownLastCheckTime = -1;
 
+	SaveTransfer m_saveTransfer;	///< Copies the selected save from the host to the other players
+	UnsignedInt m_reportedSaveCRC = 0;
+	Bool m_reportedHasMap = TRUE;
+	UnsignedInt m_passwordHintCRC = 0;
+
+	void handleSaveTransferMessages();
+	void reportHasMap(UnsignedInt saveCRC, Bool hasMap);
+
 public:
 	NGMPGame();
 	virtual ~NGMPGame();
@@ -113,6 +122,10 @@ public:
 
 	void SyncWithLobby(LobbyEntry& lobby);
 	void UpdateSlotsFromCurrentLobby();
+
+	// Copies the selected save to the players that do not have it. The menu of the lobby calls this in every update.
+	// Returns TRUE if the lobby changed. The message is for the chat window and can be empty.
+	Bool updateSaveTransfer(UnicodeString &message);
 
 	void cleanUpSlotPointers(void);
 	inline void setID(Int id) { m_id = id; }

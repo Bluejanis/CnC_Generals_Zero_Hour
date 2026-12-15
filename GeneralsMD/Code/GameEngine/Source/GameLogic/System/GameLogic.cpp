@@ -1236,6 +1236,8 @@ void GameLogic::waitForOtherPlayers()
 	while(!isProgressComplete())
 	{
 		updateLoadProgress(101); // keep greater then 100
+		if (m_loadScreen == nullptr && TheNetwork)
+			TheNetwork->liteupdate(); // Otherwise the load screen does this
 		testTimeOut();
 		Sleep(100);
 	}

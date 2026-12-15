@@ -40,9 +40,9 @@ void NGMP_OnlineServices_LobbyInterface::UpdateCurrentLobby_StartingCash(Unsigne
 	NGMP_OnlineServicesManager::getInstance().updateLobbyStartingCash((int)startingCashValue);
 }
 
-void NGMP_OnlineServices_LobbyInterface::UpdateCurrentLobby_HasMap()
+void NGMP_OnlineServices_LobbyInterface::UpdateCurrentLobby_HasMap(bool hasMap)
 {
-	NGMP_OnlineServicesManager::getInstance().updateLobbyHasMap(true);
+	NGMP_OnlineServicesManager::getInstance().updateLobbyHasMap(hasMap);
 }
 
 void NGMP_OnlineServices_LobbyInterface::UpdateCurrentLobby_MySide(int side, int updatedStartPos)

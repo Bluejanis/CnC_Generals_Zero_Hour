@@ -33,6 +33,7 @@
 #include "Common/GameEngine.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/MessageStream.h"
+#include "Common/MultiplayerSave.h"
 #include "Common/UserPreferences.h"
 #include "GameClient/WindowLayout.h"
 #include "GameClient/Gadget.h"
@@ -76,6 +77,7 @@ static const char *gadgetsToHide[] =
 	"StaticTextColor",
 	"TextEntryMapDisplay",
 	"ButtonSelectMap",
+	"ButtonLoadGame",
 	"ButtonStart",
 	"StaticTextMapPreview",
 
@@ -169,7 +171,11 @@ void LanMapSelectMenuInit( WindowLayout *layout, void *userData )
 	{
 		if (TheMapCache)
 			TheMapCache->updateCache();
-		populateMapListbox( mapList, usesSystemMapDir, TRUE, TheLAN->GetMyGame()->getMap(), TRUE );
+		const Bool showSavedMatches = userData && *(Bool *)userData;
+		if (showSavedMatches)
+			ShowSavedMatches( parent, mapList, radioButtonSystemMaps, radioButtonUserMaps, TheLAN->GetMyGame()->getMap() );
+		else
+			populateMapListbox( mapList, usesSystemMapDir, TRUE, TheLAN->GetMyGame()->getMap() );
 	}
 }
 
@@ -331,7 +337,7 @@ WindowMsgHandledType LanMapSelectMenuSystem( GameWindow *window, UnsignedInt msg
 			{
 				if (TheMapCache)
 					TheMapCache->updateCache();
-				populateMapListbox( mapList, FALSE, TRUE, TheLAN->GetMyGame()->getMap(), TRUE );
+				populateMapListbox( mapList, FALSE, TRUE, TheLAN->GetMyGame()->getMap() );
 				LANPreferences pref;
 				pref["UseSystemMapDir"] = "no";
 				pref.write();
@@ -380,6 +386,12 @@ WindowMsgHandledType LanMapSelectMenuSystem( GameWindow *window, UnsignedInt msg
 					const MapMetaData *md = TheMapCache ? TheMapCache->findMap(asciiMap) : nullptr;
 					if (md != nullptr)
 					{
+						if (md->m_savedMatch && md->m_CRC != TheLAN->GetMyGame()->getMapCRC())
+						{
+							// The other players tell us when they have the save. Until then we must not start.
+							for (Int i = 1; i < MAX_SLOTS; ++i)
+								TheLAN->GetMyGame()->getSlot(i)->setMapAvailability(FALSE);
+						}
 						TheLAN->GetMyGame()->getSlot(0)->setMapAvailability(true);
 						TheLAN->GetMyGame()->setMapCRC( md->m_CRC );
 						TheLAN->GetMyGame()->setMapSize( md->m_filesize );

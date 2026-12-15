@@ -96,6 +96,7 @@ static const char *gadgetsToHide[] =
 	"StaticTextColor",
 	"TextEntryMapDisplay",
 	"ButtonSelectMap",
+	"ButtonLoadGame",
 	"ButtonStart",
 	"StaticTextMapPreview",
 
@@ -201,7 +202,17 @@ void WOLMapSelectMenuInit( WindowLayout *layout, void *userData )
 				GadgetListBoxSetListLength(mapList, TheMapCache->size());
 			}
 		}
-		populateMapListbox( mapList, usesSystemMapDir, TRUE, TheNGMPGame ? TheNGMPGame->getMap() : getDefaultMap(TRUE), TRUE );
+		const Bool showSavedMatches = userData && *(Bool *)userData;
+		if (showSavedMatches)
+		{
+			ShowSavedMatches( parent, mapList, TheWindowManager->winGetWindowFromId( parent, radioButtonSystemMapsID ),
+				TheWindowManager->winGetWindowFromId( parent, radioButtonUserMapsID ),
+				TheNGMPGame ? TheNGMPGame->getMap() : AsciiString::TheEmptyString );
+		}
+		else
+		{
+			populateMapListbox( mapList, usesSystemMapDir, TRUE, TheNGMPGame ? TheNGMPGame->getMap() : getDefaultMap(TRUE) );
+		}
 	}
 
 }
@@ -436,7 +447,7 @@ WindowMsgHandledType WOLMapSelectMenuSystem( GameWindow *window, UnsignedInt msg
 						GadgetListBoxSetListLength(mapList, TheMapCache->size());
 					}
 				}
-				populateMapListbox( mapList, FALSE, TRUE, TheNGMPGame ? TheNGMPGame->getMap() : getDefaultMap(TRUE), TRUE );
+				populateMapListbox( mapList, FALSE, TRUE, TheNGMPGame ? TheNGMPGame->getMap() : getDefaultMap(TRUE) );
 				CustomMatchPreferences pref;
 				pref.setUsesSystemMapDir(FALSE);
 				pref.write();

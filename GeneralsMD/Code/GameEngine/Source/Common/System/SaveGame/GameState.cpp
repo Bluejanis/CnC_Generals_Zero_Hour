@@ -1413,6 +1413,7 @@ Bool GameState::getMultiplayerSaveInfoFromFile( const AsciiString& filename, Mul
 				xferLoad.xferSnapshot( &snapshot );
 				info = snapshot.getInfo();
 				info.description = gameState.getSaveGameInfo()->description;
+				info.date = gameState.getSaveGameInfo()->date;
 				isFound = TRUE;
 			}
 			else if( token.compareNoCase( CAMPAIGN_BLOCK_STRING ) == 0 )

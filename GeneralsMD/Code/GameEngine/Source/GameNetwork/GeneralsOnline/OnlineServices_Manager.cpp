@@ -607,6 +607,7 @@ void NGMP_OnlineServicesManager::createLobbyAsync(const std::string& name, const
             } catch (...) {}
 
             m_currentLobbyId = createdLobbyId;
+            m_usedLobbyPassword = !password.empty();
             m_hostUserId = m_userId;
             m_isLobbyOwner = true;
             m_turnUsername = turnUsername;
@@ -684,6 +685,7 @@ void NGMP_OnlineServicesManager::joinLobbyAsync(int64_t lobbyId, const std::stri
 
         if (res == CURLE_OK && (httpCode == 200 || httpCode == 201)) {
             m_currentLobbyId = lobbyId;
+            m_usedLobbyPassword = !password.empty();
             m_hostUserId = -1;
             m_isLobbyOwner = false;
 
@@ -825,6 +827,7 @@ void NGMP_OnlineServicesManager::requestLobbyDetailsAsync(int64_t lobbyId) {
                         curLobby.match_id = lobbyIter.value("MatchID", lobbyIter.value("match_id", uint64_t(0)));
                         curLobby.owner = ownerId;
                         curLobby.name = lobbyIter.value("Name", lobbyIter.value("name", ""));
+                        curLobby.passworded = m_usedLobbyPassword || lobbyIter.value("IsPassworded", lobbyIter.value("is_passworded", false));
                         curLobby.map_name = mapName;
                         curLobby.map_path = mapPath;
                         curLobby.map_official = lobbyIter.value("IsMapOfficial", lobbyIter.value("is_map_official", true));

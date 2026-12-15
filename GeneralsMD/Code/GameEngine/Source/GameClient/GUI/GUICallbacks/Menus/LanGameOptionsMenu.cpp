@@ -112,6 +112,7 @@ static NameKeyType buttonBackID = NAMEKEY_INVALID;
 static NameKeyType buttonStartID = NAMEKEY_INVALID;
 static NameKeyType buttonChatID = NAMEKEY_INVALID;
 static NameKeyType buttonSelectMapID = NAMEKEY_INVALID;
+static NameKeyType buttonLoadGameID = NAMEKEY_INVALID;
 static NameKeyType checkboxLimitSuperweaponsID = NAMEKEY_INVALID;
 static NameKeyType comboBoxStartingCashID = NAMEKEY_INVALID;
 static NameKeyType windowMapID = NAMEKEY_INVALID;
@@ -122,6 +123,7 @@ static GameWindow *parentLanGameOptions = nullptr;
 static GameWindow *buttonBack = nullptr;
 static GameWindow *buttonStart = nullptr;
 static GameWindow *buttonSelectMap = nullptr;
+static GameWindow *buttonLoadGame = nullptr;
 static GameWindow *buttonChat = nullptr;
 static GameWindow *textEntryChat = nullptr;
 static GameWindow *textEntryMapDisplay = nullptr;
@@ -403,8 +405,12 @@ void StartPressed()
 
 void LANEnableStartButton(Bool enabled)
 {
+	if (!buttonStart)
+		return; // The lobby can also run without a window, see SaveGameSyncTest
+
 	buttonStart->winEnable(enabled);
 	buttonSelectMap->winEnable(enabled);
+	buttonLoadGame->winEnable(enabled);
 }
 
 static void handleColorSelection(int index)
@@ -720,12 +726,17 @@ void InitLanGameGadgets()
 	DEBUG_ASSERTCRASH(textEntryMapDisplay, ("Could not find the textEntryMapDisplay"));
   checkboxLimitSuperweapons = TheWindowManager->winGetWindowFromId( parentLanGameOptions, checkboxLimitSuperweaponsID );
   DEBUG_ASSERTCRASH(checkboxLimitSuperweapons, ("Could not find the checkboxLimitSuperweapons"));
+	windowMap = TheWindowManager->winGetWindowFromId( parentLanGameOptions,windowMapID  );
+	DEBUG_ASSERTCRASH(windowMap, ("Could not find the LanGameOptionsMenu.wnd:MapWindow" ));
+
+	// GeneralsX @feature Bluejanis 15/12/2026 Select a saved match in place of a map. Must exist before the starting cash is
+	// selected, because that enables the buttons.
+	buttonLoadGameID = TheNameKeyGenerator->nameToKey( "LanGameOptionsMenu.wnd:ButtonLoadGame" );
+	buttonLoadGame = CreateLoadGameButton( buttonSelectMap, windowMap, textEntryMapDisplay, "LanGameOptionsMenu.wnd:ButtonLoadGame" );
+
   comboBoxStartingCash = TheWindowManager->winGetWindowFromId( parentLanGameOptions, comboBoxStartingCashID );
   DEBUG_ASSERTCRASH(comboBoxStartingCash, ("Could not find the comboBoxStartingCash"));
 	PopulateStartingCashComboBox(comboBoxStartingCash, TheLAN->GetMyGame());
-
-	windowMap = TheWindowManager->winGetWindowFromId( parentLanGameOptions,windowMapID  );
-	DEBUG_ASSERTCRASH(windowMap, ("Could not find the LanGameOptionsMenu.wnd:MapWindow" ));
 
 	Int localSlotNum = TheLAN->GetMyGame()->getLocalSlotNum();
 	DEBUG_ASSERTCRASH(localSlotNum >= 0, ("Bad slot number!"));
@@ -868,6 +879,7 @@ void DeinitLanGameGadgets()
 	parentLanGameOptions = nullptr;
 	buttonChat = nullptr;
 	buttonSelectMap = nullptr;
+	buttonLoadGame = nullptr;
 	buttonStart = nullptr;
 	buttonBack = nullptr;
 	listboxChatWindowLanGame = nullptr;
@@ -975,6 +987,7 @@ void LanGameOptionsMenuInit( WindowLayout *layout, void *userData )
 		//DEBUG_LOG(("LanGameOptionsMenuInit(): map is %s", TheLAN->GetMyGame()->getMap().str()));
 		buttonStart->winSetText(TheGameText->fetch("GUI:Accept"));
 		buttonSelectMap->winEnable( FALSE );
+		buttonLoadGame->winEnable( FALSE );
     checkboxLimitSuperweapons->winEnable( FALSE ); // Can look but only host can touch
     comboBoxStartingCash->winEnable( FALSE );      // Ditto
 		TheLAN->GetMyGame()->setMapCRC( TheLAN->GetMyGame()->getMapCRC() );		// force a recheck
@@ -1036,7 +1049,7 @@ void updateGameOptions()
 		const MapMetaData *mapData = TheMapCache->findMap( TheLAN->GetMyGame()->getMap() );
 		if (mapData && localSlot && localSlot->hasMap())
 		{
-			mapDisplayName.format(L"%ls", mapData->m_displayName.str());
+			mapDisplayName = mapData->m_savedMatch ? mapData->m_savedMatch->description : mapData->m_displayName;
 		}
 		else
 		{
@@ -1337,12 +1350,13 @@ WindowMsgHandledType LanGameOptionsMenuSystem( GameWindow *window, UnsignedInt m
 						TheLAN->RequestPlayerChat(txtInput);
 					}
 				}
-				else if ( controlID == buttonSelectMapID )
+				else if ( controlID == buttonSelectMapID || controlID == buttonLoadGameID )
 				{
 					//buttonBack->winEnable( false );
 
+					Bool showSavedMatches = controlID == buttonLoadGameID;
 					mapSelectLayout = TheWindowManager->winCreateLayout( "Menus/LanMapSelectMenu.wnd" );
-					mapSelectLayout->runInit();
+					mapSelectLayout->runInit( &showSavedMatches );
 					mapSelectLayout->hide( FALSE );
 					mapSelectLayout->bringForward();
 

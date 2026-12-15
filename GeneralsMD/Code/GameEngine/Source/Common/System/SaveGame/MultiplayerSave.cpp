@@ -20,10 +20,18 @@
 
 #include "Common/MultiplayerSave.h"
 
+#include <algorithm>
+#include <cstdio>
+#include <vector>
+
 #include "Common/GameEngine.h"
 #include "Common/GameState.h"
 #include "Common/GlobalData.h"
+#include "Common/LocalFileSystem.h"
+#include "GameClient/GadgetListBox.h"
 #include "GameClient/GameText.h"
+#include "GameClient/GameWindow.h"
+#include "GameClient/MapUtil.h"
 #include "GameClient/MessageBox.h"
 #include "GameClient/Shell.h"
 #include "GameLogic/GameLogic.h"
@@ -44,6 +52,65 @@ constexpr Int MAX_DISPLAYED_DESCRIPTION_LENGTH = 40;
 AsciiString s_queuedFilePath;
 GameMode s_networkGameMode = GAME_NONE;
 Bool s_isLoading = FALSE;
+
+// The name comes from another machine, so it must not be able to point to another directory.
+AsciiString getSafeFileName(const AsciiString &announcedFileName, UnsignedInt crc)
+{
+	AsciiString name = TheGameState->getMapLeafName(announcedFileName);
+	Bool isSafe = name.getLength() > 4 && name.getLength() < 100 && name.endsWithNoCase(".sav") && name.getCharAt(0) != '.';
+	for (Int i = 0; i < name.getLength(); ++i)
+	{
+		const char c = name.getCharAt(i);
+		isSafe = isSafe && (isalnum(static_cast<unsigned char>(c)) || strchr("-_. ()", c) != nullptr);
+	}
+	if (!isSafe)
+		name.format("multiplayer_%08X.sav", crc);
+	return name;
+}
+
+UnicodeString getPlayerNames(const MultiplayerSaveInfo &info)
+{
+	UnicodeString names;
+	Int aiPlayers = 0;
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		const MultiplayerSaveInfo::Slot &slot = info.slots[i];
+		if (slot.state == SLOT_PLAYER)
+		{
+			if (!names.isEmpty())
+				names.concat(L", ");
+			names.concat(slot.name);
+		}
+		else if (slot.state != SLOT_OPEN && slot.state != SLOT_CLOSED)
+		{
+			++aiPlayers;
+		}
+	}
+	if (aiPlayers > 0)
+	{
+		UnicodeString text;
+		text.format(L" + %d AI", aiPlayers);
+		names.concat(text);
+	}
+	return names;
+}
+
+UnicodeString getListText(const MultiplayerSaveInfo &info)
+{
+	SYSTEMTIME time = {};
+	time.wYear = info.date.year;
+	time.wMonth = info.date.month;
+	time.wDayOfWeek = info.date.dayOfWeek;
+	time.wDay = info.date.day;
+	time.wHour = info.date.hour;
+	time.wMinute = info.date.minute;
+	time.wSecond = info.date.second;
+
+	UnicodeString text;
+	text.format(L"%ls %ls  %ls  (%ls)", getUnicodeDateBuffer(time).str(), getUnicodeTimeBuffer(time).str(),
+		info.description.str(), getPlayerNames(info).str());
+	return text;
+}
 
 void abortNetworkGame()
 {
@@ -113,6 +180,70 @@ Bool MultiplayerSave::isDisplayName(const AsciiString &mapName)
 	return mapName.startsWith(DISPLAY_NAME_PREFIX);
 }
 
+UnsignedInt MultiplayerSave::getCRCFromDisplayName(const AsciiString &mapName)
+{
+	UnsignedInt crc = 0;
+	const char *checksum = strrchr(mapName.str(), '[');
+	if (!isDisplayName(mapName) || checksum == nullptr || sscanf(checksum, "[%8X]", &crc) != 1)
+		return 0;
+	return crc;
+}
+
+AsciiString MultiplayerSave::findFile(const AsciiString &announcedFileName, UnsignedInt crc)
+{
+	for (MapCache::const_iterator it = TheMapCache->begin(); it != TheMapCache->end(); ++it)
+	{
+		if (it->second.m_savedMatch && it->second.m_CRC == crc)
+			return it->second.m_fileName;
+	}
+
+	const AsciiString fileName = getSafeFileName(announcedFileName, crc);
+	AsciiString path = TheGameState->getFilePathInSaveDirectory(fileName);
+	for (Int i = 1; TheLocalFileSystem->doesFileExist(path.str()); ++i)
+	{
+		AsciiString newName = fileName;
+		newName.truncateBy(4);
+		AsciiString suffix;
+		suffix.format("_%d.sav", i);
+		newName.concat(suffix);
+		path = TheGameState->getFilePathInSaveDirectory(newName);
+	}
+	return path;
+}
+
+void MultiplayerSave::populateListbox(GameWindow *listbox, const AsciiString &selectedMap)
+{
+	typedef MapCache::const_iterator Entry;
+	std::vector<Entry> saves;
+	for (Entry it = TheMapCache->begin(); it != TheMapCache->end(); ++it)
+	{
+		if (it->second.m_savedMatch)
+			saves.push_back(it);
+	}
+	std::sort(saves.begin(), saves.end(), [](const Entry &a, const Entry &b) {
+		SaveDate dateA = a->second.m_savedMatch->date;
+		SaveDate dateB = b->second.m_savedMatch->date;
+		return dateA.isNewerThan(&dateB);
+	});
+
+	GadgetListBoxReset(listbox);
+	if (GadgetListBoxGetListLength(listbox) <= static_cast<Int>(saves.size()))
+		GadgetListBoxSetListLength(listbox, static_cast<Int>(saves.size()) + 1);
+
+	const MapMetaData *selected = TheMapCache->findMap(selectedMap);
+	const Int textColumn = GadgetListBoxGetNumColumns(listbox) - 1;
+	Int selectedRow = saves.empty() ? -1 : 0;
+	for (const Entry &save : saves)
+	{
+		const Int row = GadgetListBoxAddEntryText(
+			listbox, getListText(*save->second.m_savedMatch), GameMakeColor(255, 255, 255, 255), -1, textColumn);
+		GadgetListBoxSetItemData(listbox, (void *)save->first.str(), row);
+		if (selected == &save->second)
+			selectedRow = row;
+	}
+	GadgetListBoxSetSelected(listbox, selectedRow);
+}
+
 Bool MultiplayerSave::readInfo(const AsciiString &filePath, MultiplayerSaveInfo &info)
 {
 	return TheGameState->getMultiplayerSaveInfoFromFile(filePath, info);
@@ -159,6 +290,44 @@ Bool MultiplayerSave::findSlots(const MultiplayerSaveInfo &info, const GameInfo 
 	return TRUE;
 }
 
+UnicodeString MultiplayerSave::getTransferStartedText()
+{
+	return TheGameText->FETCH_OR_SUBSTITUTE("GUI:MultiplayerSaveTransferStarted", L"Copying the saved match from the host...");
+}
+
+UnicodeString MultiplayerSave::getTransferFinishedText()
+{
+	return TheGameText->FETCH_OR_SUBSTITUTE("GUI:MultiplayerSaveTransferFinished", L"The saved match is ready.");
+}
+
+UnicodeString MultiplayerSave::getTransferFailedText()
+{
+	return TheGameText->FETCH_OR_SUBSTITUTE("GUI:MultiplayerSaveTransferFailed",
+		L"The saved match could not be copied from the host.");
+}
+
+UnicodeString MultiplayerSave::getTransferProblem(const GameInfo &lobby)
+{
+	UnicodeString names;
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		const GameSlot *slot = lobby.getConstSlot(i);
+		if (!slot->isHuman() || slot->hasMap() || i == lobby.getLocalSlotNum())
+			continue;
+		// Players can only accept when they have the save.
+		if (slot->isAccepted())
+			continue;
+		if (!names.isEmpty())
+			names.concat(L", ");
+		names.concat(slot->getName());
+	}
+	if (names.isEmpty())
+		return UnicodeString::TheEmptyString;
+
+	return TheGameText->FETCH_OR_SUBSTITUTE_FORMAT("GUI:MultiplayerSaveStillCopying",
+		L"The save is still being copied to: %ls", names.str());
+}
+
 UnicodeString MultiplayerSave::getStartProblem(const GameInfo &lobby)
 {
 	if (!isSaveFile(lobby.getMap()))
@@ -170,7 +339,7 @@ UnicodeString MultiplayerSave::getStartProblem(const GameInfo &lobby)
 
 	SlotAssignment assignment;
 	if (findSlots(info, lobby, assignment))
-		return UnicodeString::TheEmptyString;
+		return getTransferProblem(lobby);
 
 	UnicodeString names;
 	for (Int i = 0; i < MAX_SLOTS; ++i)
@@ -182,7 +351,7 @@ UnicodeString MultiplayerSave::getStartProblem(const GameInfo &lobby)
 		names.concat(info.slots[i].name);
 	}
 	return TheGameText->FETCH_OR_SUBSTITUTE_FORMAT("GUI:MultiplayerSaveNeedsPlayers",
-		L"The saved match needs exactly %d human players: %ls", info.getNeededHumanCount(), names.str());
+		L"The saved match needs %d human player(s), it was played by: %ls", info.getNeededHumanCount(), names.str());
 }
 
 template <typename Slot, typename Game>

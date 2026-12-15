@@ -31,6 +31,7 @@
 #include "GameNetwork/NetworkDefs.h"
 #include "GameClient/GameWindowManager.h"
 #include "GameClient/MapUtil.h"
+#include "Common/MultiplayerSave.h"
 #include "Common/NameKeyGenerator.h"
 
 #include "Common/MultiplayerSettings.h"
@@ -382,7 +383,11 @@ void UpdateSlotList( GameInfo *myGame, GameWindow *comboPlayer[],
 
 	const MapMetaData *mapData = TheMapCache->findMap( myGame->getMap() );
 	Bool willTransfer = TRUE;
-	if (mapData)
+	if (MultiplayerSave::isSaveFile(myGame->getMap()))
+	{
+		willTransfer = FALSE; // A save is copied before the player can accept
+	}
+	else if (mapData)
 	{
 		willTransfer = !mapData->m_isOfficial;
 	}
@@ -528,3 +533,68 @@ void UpdateSlotList( GameInfo *myGame, GameWindow *comboPlayer[],
 }
 
 // -----------------------------------------------------------------------------
+
+// GeneralsX @feature Bluejanis 15/12/2026 Select a saved match in a network lobby.
+GameWindow *CreateLoadGameButton( GameWindow *buttonSelectMap, GameWindow *windowMap, GameWindow *textEntryMapDisplay, const char *name )
+{
+	const NameKeyType id = NAMEKEY(name);
+	GameWindow *parent = buttonSelectMap->winGetParent();
+	GameWindow *existingButton = TheWindowManager->winGetWindowFromId( parent, id );
+	if (existingButton)
+		return existingButton;
+
+	ICoord2D position, size, mapSize, mapDisplayPosition;
+	buttonSelectMap->winGetPosition( &position.x, &position.y );
+	buttonSelectMap->winGetSize( &size.x, &size.y );
+	windowMap->winGetSize( &mapSize.x, &mapSize.y );
+	textEntryMapDisplay->winGetPosition( &mapDisplayPosition.x, &mapDisplayPosition.y );
+
+	// The new button takes the place of "Select Map", everything above moves up and the map preview shrinks.
+	const Int offset = size.y + size.y / 6;
+	windowMap->winSetSize( mapSize.x, mapSize.y - offset );
+	textEntryMapDisplay->winSetPosition( mapDisplayPosition.x, mapDisplayPosition.y - offset );
+	buttonSelectMap->winSetPosition( position.x, position.y - offset );
+
+	WinInstanceData instData = *buttonSelectMap->winGetInstanceData();
+	instData.m_text = nullptr;
+	instData.m_tooltip = nullptr;
+	instData.m_videoBuffer = nullptr;
+	instData.m_id = id;
+	instData.m_decoratedNameString = name;
+	instData.m_textLabelString = "GUI:LoadGame";
+	instData.m_tooltipString.clear();
+
+	GameWindow *button = TheWindowManager->gogoGadgetPushButton( parent, buttonSelectMap->winGetStatus(),
+		position.x, position.y, size.x, size.y, &instData, buttonSelectMap->winGetFont(), FALSE );
+	GadgetButtonSetText( button, TheGameText->fetch("GUI:LoadGame") );
+	return button;
+}
+
+static void setMapSelectionTitle( GameWindow *parent, const UnicodeString &title )
+{
+	const UnicodeString mapTitle = TheGameText->fetch("GUI:SelectAMapLowerCase");
+	for (GameWindow *child = parent->winGetChild(); child; child = child->winGetNext())
+	{
+		if (BitIsSet(child->winGetStyle(), GWS_STATIC_TEXT) && GadgetStaticTextGetText(child).compare(mapTitle) == 0)
+			GadgetStaticTextSetText(child, title);
+		setMapSelectionTitle(child, title);
+	}
+}
+
+void ShowSavedMatches( GameWindow *parent, GameWindow *listbox, GameWindow *radioButtonSystemMaps,
+										GameWindow *radioButtonUserMaps, const AsciiString &selectedMap )
+{
+	if (radioButtonSystemMaps)
+		radioButtonSystemMaps->winHide( TRUE );
+	if (radioButtonUserMaps)
+		radioButtonUserMaps->winHide( TRUE );
+
+	TheMapCache->updateCache();
+	MultiplayerSave::populateListbox( listbox, selectedMap );
+
+	Int selected = -1;
+	GadgetListBoxGetSelected( listbox, &selected );
+	setMapSelectionTitle( parent, selected >= 0
+		? TheGameText->FETCH_OR_SUBSTITUTE("GUI:SelectSavedMatch", L"Select a saved match")
+		: TheGameText->FETCH_OR_SUBSTITUTE("GUI:NoSavedMatches", L"There are no saved multiplayer matches yet") );
+}
