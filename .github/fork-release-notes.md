@@ -1,18 +1,19 @@
-Unofficial GeneralsX Zero Hour build based on the November 30 upstream snapshot, after GeneralsX 1.0.9.
+Unofficial GeneralsX Zero Hour build based on GeneralsX 1.5.0. Pre-release for testing.
 
-## Upstream changes
+## Upstream changes since the last fork release
 
-- Native 64-bit Windows build with SDL3, MiniAudio, FFmpeg and Direct3D 9.
-- Ultrawide camera and centered UI, startup splash, and macOS Command-drag map panning.
-- Savegame loading, uninterrupted music streaming, multiplayer pacing and mod archive precedence fixes.
+- Native graphics drivers: Direct3D 11 on Windows and Metal on macOS, with the previous drivers selectable in the GeneralsX options.
+- Smarter Maverick Army AI, and a Maverick difficulty in General's Challenge.
+- Fix for changing the resolution in game on Windows x64.
+- Multiplayer freeze, map transfer path and pathfinding fixes, and an option to keep audio playing in the background.
 
-[GeneralsX 1.0.9 release](https://github.com/fbraz3/GeneralsX/releases/tag/1.0.9) · [Upstream source snapshot](https://github.com/fbraz3/GeneralsX/commit/cdcbf61817aa3696801c617d2d4966121358b50c)
+[GeneralsX 1.5.0 release](https://github.com/fbraz3/GeneralsX/releases/tag/1.5.0) · [GeneralsX 1.0.10 release](https://github.com/fbraz3/GeneralsX/releases/tag/1.0.10)
 
 ## Fork features
 
 - Grid hotkeys and keyboard-layout-aware labels are enabled by default. Set `GridHotkeys = No` and `KeyboardOverlay = No` in `Options.ini` to turn them off.
 - Customizable default keys include Select Same Type, Select All, Stop, Return to Base, Idle Worker, Beacon, and Generals Promotions. Use `KeyBindings = Retail` for the original bindings.
-- Retains the saved online login on exit, supports punctuation and numpad keys, and logs map transfers to `MapTransfer.log` in the options directory.
+- Logs map transfers to `MapTransfer.log` in the options directory.
 - For multiplayer, use the same release and mod versions across players.
 
 ## Downloads
