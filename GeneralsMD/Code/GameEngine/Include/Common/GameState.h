@@ -192,6 +192,10 @@ public:
 
 	void friend_xferSaveDataForCRC( Xfer *xfer, SnapshotType which );		///< This should only be called to DeepCRC sanity checking
 
+	// GeneralsX @feature Bluejanis 14/12/2026 TRUE if the running match has several human players, or is a replay of a
+	// network or skirmish match. Such a save must load identically on every player's machine.
+	Bool isSavingMultiplayerGame() const;
+
 	Bool isInLoadGame() { return m_isInLoadGame; } // Brutal hack to allow bone pos validation while loading games
 
 	void setPristineMapName( AsciiString name ) { m_gameInfo.pristineMapName = name; }

@@ -48,6 +48,7 @@
 #include "Common/PlayerList.h"
 #include "Common/RandomValue.h"
 #include "Common/Radar.h"
+#include "Common/Recorder.h"
 #include "Common/Team.h"
 #include "Common/WellKnownKeys.h"
 #include "Common/XferLoad.h"
@@ -300,6 +301,59 @@ UnicodeString getUnicodeTimeBuffer(SYSTEMTIME timeVal)
 }
 
 // ------------------------------------------------------------------------------------------------
+// GeneralsX @feature Bluejanis 14/12/2026 Saves the logic random state, so that all machines that load the same
+// multiplayer save continue with the same random numbers.
+// ------------------------------------------------------------------------------------------------
+#define LOGIC_RANDOM_BLOCK_STRING "CHUNK_LogicRandom"
+
+class LogicRandomSnapshot : public Snapshot
+{
+public:
+	LogicRandomSnapshot() : m_isLoaded(FALSE) { memset(&m_state, 0, sizeof(m_state)); }
+
+	void clear() { m_isLoaded = FALSE; }
+
+	// Loading itself draws logic random numbers, so the state is applied a second time after everything else was loaded.
+	void applyLoadedState()
+	{
+		if (m_isLoaded)
+			SetGameLogicRandomState(m_state);
+		m_isLoaded = FALSE;
+	}
+
+protected:
+	virtual void crc( Xfer *xfer ) override { }
+	virtual void xfer( Xfer *xfer ) override
+	{
+		const XferVersion currentVersion = 1;
+		XferVersion version = currentVersion;
+		xfer->xferVersion(&version, currentVersion);
+
+		if (xfer->getXferMode() == XFER_SAVE)
+			GetGameLogicRandomState(m_state);
+
+		for (Int i = 0; i < ARRAY_SIZE(m_state.seed); ++i)
+			xfer->xferUnsignedInt(&m_state.seed[i]);
+		xfer->xferUnsignedInt(&m_state.baseSeed);
+
+		if (xfer->getXferMode() == XFER_LOAD)
+		{
+			// Newly created objects draw logic random numbers for values that are not saved, for example the time of a
+			// turret's next idle scan. They must draw the same numbers on all machines.
+			SetGameLogicRandomState(m_state);
+			m_isLoaded = TRUE;
+		}
+	}
+	virtual void loadPostProcess() override { }
+
+private:
+	GameLogicRandomState m_state;
+	Bool m_isLoaded;
+};
+
+static LogicRandomSnapshot s_logicRandomSnapshot;
+
+// ------------------------------------------------------------------------------------------------
 GameState::GameState()
 {
 
@@ -334,6 +388,7 @@ void GameState::init()
 	// add all the snapshot objects to our list of data blocks for save game files
 	addSnapshotBlock( GAME_STATE_BLOCK_STRING,				TheGameState,							SNAPSHOT_SAVELOAD );
 	addSnapshotBlock( CAMPAIGN_BLOCK_STRING,					TheCampaignManager,				SNAPSHOT_SAVELOAD );
+	addSnapshotBlock( LOGIC_RANDOM_BLOCK_STRING,			&s_logicRandomSnapshot,		SNAPSHOT_SAVELOAD );	// before all blocks that create objects
 	addSnapshotBlock( "CHUNK_GameStateMap",						TheGameStateMap,					SNAPSHOT_SAVELOAD );
 	addSnapshotBlock( "CHUNK_TerrainLogic",						TheTerrainLogic,					SNAPSHOT_SAVELOAD );
 	addSnapshotBlock( "CHUNK_TeamFactory",						TheTeamFactory,						SNAPSHOT_SAVELOAD );
@@ -564,6 +619,24 @@ AsciiString GameState::findNextSaveFilename( UnicodeString desc )
 }
 
 // ------------------------------------------------------------------------------------------------
+Bool GameState::isSavingMultiplayerGame() const
+{
+	switch (TheGameLogic->getGameMode())
+	{
+		case GAME_LAN:
+		case GAME_INTERNET:
+			return TheGameInfo != nullptr;
+		case GAME_REPLAY:
+			return TheGameInfo != nullptr && TheRecorder && TheRecorder->isPlaybackMode() && TheRecorder->isMultiplayer();
+		case GAME_SKIRMISH:
+			// a loaded multiplayer save runs as a skirmish with several human players
+			return TheGameInfo != nullptr && TheGameInfo->isMultiPlayer();
+		default:
+			return FALSE;
+	}
+}
+
+// ------------------------------------------------------------------------------------------------
 /** Save the current state of the engine in a save file
 	* NOTE: filename is a *filename only* */
 // ------------------------------------------------------------------------------------------------
@@ -693,6 +766,8 @@ SaveCode GameState::loadGame( AvailableGameInfo gameInfo )
 	// clear out the game engine
 	TheGameEngine->reset();
 
+	s_logicRandomSnapshot.clear();
+
 	// lock creation of new ghost objects
 	TheGhostObjectManager->saveLockGhostObjects( TRUE );
 
@@ -761,6 +836,8 @@ SaveCode GameState::loadGame( AvailableGameInfo gameInfo )
 		fflush( stderr );
 		error = TRUE;
 	}
+
+	s_logicRandomSnapshot.applyLoadedState();
 
 	// GeneralsX @bugfix Moortu 02/11/2026 Re-evaluate the logic time scale after the engine reset (#334)
 	// TheGameEngine->reset() runs ScriptEngine::reset(), which restores the global render FPS limit
@@ -1615,6 +1692,10 @@ void GameState::xferSaveData( Xfer *xfer, SnapshotType which )
 			blockName = blockInfo->blockName;
 
 			DEBUG_LOG(("Looking at block '%s'", blockName.str()));
+
+			// single player saves keep drawing new random numbers after each load
+			if( blockInfo->snapshot == &s_logicRandomSnapshot && !isSavingMultiplayerGame() )
+				continue;
 
 			//
 			// for mission save files, we only save the game state block and campaign manager

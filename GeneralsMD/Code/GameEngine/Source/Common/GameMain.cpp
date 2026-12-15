@@ -31,6 +31,7 @@
 #include "Common/FramePacer.h"
 #include "Common/GameEngine.h"
 #include "Common/ReplaySimulation.h"
+#include "Common/SaveGameSyncTest.h"
 #include "ICU/IcuLoader.h"
 
 
@@ -46,9 +47,12 @@ Int GameMain()
 	TheGameEngine = CreateGameEngine();
 	TheGameEngine->init();
 
-	if (!TheGlobalData->m_simulateReplays.empty())
+	if (!TheGlobalData->m_simulateReplays.empty() || SaveGameSyncTest::isLoadRequested())
 	{
-		exitcode = ReplaySimulation::simulateReplays(TheGlobalData->m_simulateReplays, TheGlobalData->m_simulateReplayJobs);
+		if (!TheGlobalData->m_simulateReplays.empty())
+			exitcode = ReplaySimulation::simulateReplays(TheGlobalData->m_simulateReplays, TheGlobalData->m_simulateReplayJobs);
+		if (exitcode == 0 && SaveGameSyncTest::isLoadRequested())
+			exitcode = SaveGameSyncTest::runLoadedSave();
 	}
 	else
 	{

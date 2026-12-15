@@ -49,6 +49,82 @@ GameStateMap *TheGameStateMap = nullptr;
 // METHODS ////////////////////////////////////////////////////////////////////////////////////////
 
 // ------------------------------------------------------------------------------------------------
+// GeneralsX @feature Bluejanis 14/12/2026 Multiplayer saves are written as a skirmish with several human slots.
+// A skirmish has no addresses that tell the human slots apart, so each slot gets its number (1-based) as address.
+// ------------------------------------------------------------------------------------------------
+static UnsignedInt getAddressForSavedSlot( Int slotNum )
+{
+	return static_cast<UnsignedInt>(slotNum + 1);
+}
+
+// ------------------------------------------------------------------------------------------------
+static Bool hasSeveralHumanSlots( const SkirmishGameInfo &info )
+{
+	Int humans = 0;
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		if (info.getConstSlot(i)->isHuman())
+			++humans;
+	}
+	return humans > 1;
+}
+
+// ------------------------------------------------------------------------------------------------
+static void fillSkirmishInfoFromMatch( SkirmishGameInfo &info, GameInfo &match )
+{
+	info.init();
+	info.clearSlotList();
+	info.reset();
+	info.setInGame();
+	info.setGameInProgress(TRUE);
+
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		const GameSlot *slot = match.getConstSlot(i);
+		if (slot != nullptr)
+			info.setSlot(i, *slot);
+		if (match.isPlayerPreorder(i))
+			info.markPlayerAsPreorder(i);
+	}
+
+	// a replay is watched by an observer who owns no slot, so fall back to the first human player
+	Int localSlot = match.getLocalSlotNum();
+	for (Int i = 0; i < MAX_SLOTS && localSlot < 0; ++i)
+	{
+		if (info.getConstSlot(i)->isHuman())
+			localSlot = i;
+	}
+
+	info.setLocalIP(hasSeveralHumanSlots(info) ? getAddressForSavedSlot(localSlot) : 0);
+	info.setCRCInterval(match.getCRCInterval());
+	info.setMap(match.getMap());
+	info.setMapCRC(match.getMapCRC());
+	info.setMapSize(match.getMapSize());
+	info.setMapContentsMask(match.getMapContentsMask());
+	info.setSeed(match.getSeed());
+	info.setSuperweaponRestriction(match.getSuperweaponRestriction());
+	info.setStartingCash(match.getStartingCash());
+}
+
+// ------------------------------------------------------------------------------------------------
+static void assignLoadedHumanSlots( SkirmishGameInfo &info )
+{
+	if (!hasSeveralHumanSlots(info))
+		return;
+
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		GameSlot *slot = info.getSlot(i);
+		if (slot->isHuman())
+			slot->setIP(getAddressForSavedSlot(i));
+	}
+
+	const Int localSlot = TheGlobalData->m_syncTestLocalSlot;
+	if (localSlot >= 0 && localSlot < MAX_SLOTS && info.getConstSlot(localSlot)->isHuman())
+		info.setLocalIP(getAddressForSavedSlot(localSlot));
+}
+
+// ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
 GameStateMap::GameStateMap()
 {
@@ -344,6 +420,8 @@ void GameStateMap::xfer( Xfer *xfer )
 		{
 			// save the game mode.
 			Int gameMode = (Int)TheGameLogic->getGameMode();
+			if( TheGameState->isSavingMultiplayerGame() )
+				gameMode = GAME_SKIRMISH;
 			xfer->xferInt( &gameMode);
 		}
 
@@ -444,7 +522,14 @@ void GameStateMap::xfer( Xfer *xfer )
 	TheGameClient->setDrawableIDCounter( highDrawableID );
 
 	// Save the Game Info so the game can be started with the correct players on load
-	if( TheGameLogic->getGameMode()==GAME_SKIRMISH )
+	if( xfer->getXferMode() == XFER_SAVE && TheGameState->isSavingMultiplayerGame() )
+	{
+		// leave the match's own game info untouched, the match continues after saving
+		SkirmishGameInfo info;
+		fillSkirmishInfoFromMatch( info, *TheGameInfo );
+		xfer->xferSnapshot( &info );
+	}
+	else if( TheGameLogic->getGameMode()==GAME_SKIRMISH )
 	{
 		if( TheSkirmishGameInfo==nullptr )
 		{
@@ -454,6 +539,8 @@ void GameStateMap::xfer( Xfer *xfer )
 			TheSkirmishGameInfo->reset();
 		}
 		xfer->xferSnapshot(TheSkirmishGameInfo);
+		if( xfer->getXferMode() == XFER_LOAD )
+			assignLoadedHumanSlots( *TheSkirmishGameInfo );
 	}
 	else
 	{

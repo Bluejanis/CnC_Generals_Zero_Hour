@@ -33,6 +33,15 @@ extern void InitRandom( UnsignedInt seed );
 extern UnsignedInt GetGameLogicRandomSeed();   ///< Get the seed (used for replays)
 extern UnsignedInt GetGameLogicRandomSeedCRC();///< Get the seed (used for CRCs)
 
+// GeneralsX @feature Bluejanis 14/12/2026 Expose the logic random state so that a multiplayer save can carry it.
+struct GameLogicRandomState
+{
+	UnsignedInt seed[6];
+	UnsignedInt baseSeed;
+};
+extern void GetGameLogicRandomState( GameLogicRandomState &state );
+extern void SetGameLogicRandomState( const GameLogicRandomState &state );
+
 struct RandomValueClass
 {
 	virtual Int GetRandomValueInt( Int lo, Int hi, const char *file, Int line ) const = 0;

@@ -24,6 +24,9 @@
 #include "Common/GameEngine.h"
 #include "Common/LocalFileSystem.h"
 #include "Common/Recorder.h"
+#if RTS_ZEROHOUR
+#include "Common/SaveGameSyncTest.h"
+#endif
 #include "Common/WorkerProcess.h"
 #include "GameLogic/GameLogic.h"
 #include "GameClient/GameClient.h"
@@ -115,6 +118,10 @@ int ReplaySimulation::simulateReplaysInThisProcess(const std::vector<AsciiString
 					fflush(stdout);
 				}
 				TheGameLogic->UPDATE();
+#if RTS_ZEROHOUR
+				if (!SaveGameSyncTest::onReplayFrameSimulated())
+					numErrors++;
+#endif
 				if (TheRecorder->sawCRCMismatch())
 				{
 					numErrors++;

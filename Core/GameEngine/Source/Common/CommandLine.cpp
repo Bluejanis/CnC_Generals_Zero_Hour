@@ -786,6 +786,44 @@ Int parseLoadSave(char *args[], int num)
 	return 1;
 }
 
+#if RTS_ZEROHOUR
+// GeneralsX @feature Bluejanis 14/12/2026 Headless test of multiplayer saves, see SaveGameSyncTest.h
+Int parseSyncTestSave(char *args[], int num)
+{
+	if (num > 2)
+	{
+		TheWritableGlobalData->m_syncTestSaveFrame = atoi(args[1]);
+		TheWritableGlobalData->m_syncTestSaveName = args[2];
+		return 3;
+	}
+	return 1;
+}
+
+Int parseSyncTestLoad(char *args[], int num)
+{
+	if (num > 2)
+	{
+		TheWritableGlobalData->m_syncTestLoadName = args[1];
+		TheWritableGlobalData->m_syncTestFrames = atoi(args[2]);
+		TheWritableGlobalData->m_shellMapOn = FALSE;
+		TheWritableGlobalData->m_playIntro = FALSE;
+		TheWritableGlobalData->m_playSizzle = FALSE;
+		return 3;
+	}
+	return 1;
+}
+
+Int parseSyncTestSlot(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_syncTestLocalSlot = atoi(args[1]);
+		return 2;
+	}
+	return 1;
+}
+#endif
+
 Int parseLoadReplay(char *args[], int num)
 {
 	if (num > 1)
@@ -1295,6 +1333,16 @@ static CommandLineParam paramsForEngineInit[] =
 
 	// TheSuperHackers @feature bobtista 22/07/2026 Load a save game file from the command line.
 	{ "-loadsave", parseLoadSave },
+
+#if RTS_ZEROHOUR
+	// GeneralsX @feature Bluejanis 14/12/2026 Test multiplayer saves, only with -headless.
+	// -syncTestSave <frame> <name.sav>: write a save while simulating a -replay.
+	// -syncTestLoad <name.sav> <frames>: load a save, run it and print checksums.
+	// -syncTestSlot <slot>: play as this slot (0-7) in the loaded save.
+	{ "-syncTestSave", parseSyncTestSave },
+	{ "-syncTestLoad", parseSyncTestLoad },
+	{ "-syncTestSlot", parseSyncTestSlot },
+#endif
 
 	// TheSuperHackers @feature bobtista 08/08/2026 Play a replay file from the command line.
 	{ "-loadreplay", parseLoadReplay },

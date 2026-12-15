@@ -75,6 +75,19 @@ UnsignedInt GetGameLogicRandomSeedCRC()
 	return c.get();
 }
 
+void GetGameLogicRandomState( GameLogicRandomState &state )
+{
+	static_assert(sizeof(state.seed) == sizeof(theGameLogicSeed), "Logic seed size changed");
+	memcpy(state.seed, theGameLogicSeed, sizeof(state.seed));
+	state.baseSeed = theGameLogicBaseSeed;
+}
+
+void SetGameLogicRandomState( const GameLogicRandomState &state )
+{
+	memcpy(theGameLogicSeed, state.seed, sizeof(theGameLogicSeed));
+	theGameLogicBaseSeed = state.baseSeed;
+}
+
 static void seedRandom(UnsignedInt SEED, UnsignedInt (&seed)[6])
 {
 	UnsignedInt ax;
