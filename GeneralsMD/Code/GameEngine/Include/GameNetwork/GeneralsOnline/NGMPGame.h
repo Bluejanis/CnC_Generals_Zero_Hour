@@ -1,7 +1,7 @@
 // GeneralsX @feature GeneralsOnline NGMPGame header
 #pragma once
 
-#include "Common/SaveTransfer.h"
+#include "Common/LobbyTransfer.h"
 #include "GameNetwork/GameInfo.h"
 #include "GameNetwork/GeneralsOnline/NGMP_types.h"
 
@@ -83,13 +83,14 @@ private:
 	int64_t m_countdownStartTime = -1;
 	int64_t m_countdownLastCheckTime = -1;
 
-	SaveTransfer m_saveTransfer;	///< Copies the selected save from the host to the other players
-	UnsignedInt m_reportedSaveCRC = 0;
-	Bool m_reportedHasMap = TRUE;
+	LobbyTransfer m_lobbyTransfer;
+	int64_t m_hostUserID = -1;
 	UnsignedInt m_passwordHintCRC = 0;
 
-	void handleSaveTransferMessages();
-	void reportHasMap(UnsignedInt saveCRC, Bool hasMap);
+	void handleLobbyTransferMessages();
+	void updateMapAvailability();
+	UnsignedInt getSelectedMapCRC() const;
+	Bool hasSelectedMap() const;
 
 public:
 	NGMPGame();
@@ -123,9 +124,10 @@ public:
 	void SyncWithLobby(LobbyEntry& lobby);
 	void UpdateSlotsFromCurrentLobby();
 
-	// Copies the selected save to the players that do not have it. The menu of the lobby calls this in every update.
+	// Copies the selected map or save to the players that do not have it. The menu of the lobby calls this in every update.
 	// Returns TRUE if the lobby changed. The message is for the chat window and can be empty.
-	Bool updateSaveTransfer(UnicodeString &message);
+	Bool updateLobbyTransfer(UnicodeString &message);
+	Bool isCopyingMap() const { return m_lobbyTransfer.isReceiving(); }
 
 	void cleanUpSlotPointers(void);
 	inline void setID(Int id) { m_id = id; }

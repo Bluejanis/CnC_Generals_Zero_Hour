@@ -1068,14 +1068,8 @@ GlobalData::GlobalData()
 	m_simulateReplays.clear();
 	m_simulateReplayJobs = SIMULATE_REPLAYS_SEQUENTIAL;
 
-	m_syncTestSaveFrame = 0;
-	m_syncTestSaveName.clear();
-	m_syncTestLoadName.clear();
 	m_syncTestFrames = 0;
-	m_syncTestNetPlayers.clear();
-	m_syncTestLobbyHost.clear();
-	m_syncTestNetMap.clear();
-	m_syncTestLocalSlot = -1;
+	m_syncTestSaveFrame = 0;
 
 	for (i = LEVEL_FIRST; i <= LEVEL_LAST; ++i)
 		m_healthBonus[i] = 1.0f;

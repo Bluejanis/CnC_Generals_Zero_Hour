@@ -45,11 +45,11 @@
 #include "Common/SimulationFileProfile.h"
 #include "Common/GameStateMap.h"
 #include "Common/LatchRestore.h"
+#include "Common/MapFiles.h"
 #include "Common/MapObject.h"
 #include "Common/PlayerList.h"
 #include "Common/RandomValue.h"
 #include "Common/Radar.h"
-#include "Common/Recorder.h"
 #include "Common/Team.h"
 #include "Common/WellKnownKeys.h"
 #include "Common/XferLoad.h"
@@ -229,7 +229,7 @@ UnicodeString getUnicodeDateBuffer(SYSTEMTIME timeVal)
 		//check if we're running Win9x variant since they may need different characters
 		if (osvi.dwPlatformId == VER_PLATFORM_WIN32_WINDOWS)
 		{
-			char dateBuffer[ DATE_BUFFER_SIZE ];
+			char dateBuffer[ DATE_BUFFER_SIZE ] = {};
 			GetDateFormat( LOCALE_USER_DEFAULT,
 										 DATE_SHORTDATE,
 										 &timeVal,
@@ -239,7 +239,7 @@ UnicodeString getUnicodeDateBuffer(SYSTEMTIME timeVal)
 			return displayDateBuffer;
 		}
 	}
-	WideChar dateBuffer[ DATE_BUFFER_SIZE ];
+	WideChar dateBuffer[ DATE_BUFFER_SIZE ] = {};
 	GetDateFormatW( LOCALE_USER_DEFAULT,
 								 DATE_SHORTDATE,
 								 &timeVal,
@@ -251,7 +251,7 @@ UnicodeString getUnicodeDateBuffer(SYSTEMTIME timeVal)
 #else
 	// Linux: Use simple ISO 8601 date format (YYYY-MM-DD)
 	UnicodeString displayDateBuffer;
-	char dateBuffer[DATE_BUFFER_SIZE];
+	char dateBuffer[DATE_BUFFER_SIZE] = {};
 	snprintf(dateBuffer, DATE_BUFFER_SIZE, "%04d-%02d-%02d", 
 		timeVal.wYear, timeVal.wMonth, timeVal.wDay);
 	displayDateBuffer.translate(dateBuffer);
@@ -271,7 +271,7 @@ UnicodeString getUnicodeTimeBuffer(SYSTEMTIME timeVal)
 		//check if we're running Win9x variant since they may need different characters
 		if (osvi.dwPlatformId == VER_PLATFORM_WIN32_WINDOWS)
 		{
-			char timeBuffer[ DATE_BUFFER_SIZE ];
+			char timeBuffer[ DATE_BUFFER_SIZE ] = {};
 			GetTimeFormat( LOCALE_USER_DEFAULT,
 										 TIME_NOSECONDS|TIME_FORCE24HOURFORMAT|TIME_NOTIMEMARKER,
 										 &timeVal,
@@ -283,7 +283,7 @@ UnicodeString getUnicodeTimeBuffer(SYSTEMTIME timeVal)
 	}
 	// setup time buffer for local region time format
 	#define TIME_BUFFER_SIZE 256
-	WideChar timeBuffer[ TIME_BUFFER_SIZE ];
+	WideChar timeBuffer[ TIME_BUFFER_SIZE ] = {};
 	GetTimeFormatW( LOCALE_USER_DEFAULT,
 								 TIME_NOSECONDS,
 								 &timeVal,
@@ -294,7 +294,7 @@ UnicodeString getUnicodeTimeBuffer(SYSTEMTIME timeVal)
 	return displayTimeBuffer;
 #else
 	// Linux: Use simple 24-hour time format (HH:MM)
-	char timeBuffer[DATE_BUFFER_SIZE];
+	char timeBuffer[DATE_BUFFER_SIZE] = {};
 	snprintf(timeBuffer, DATE_BUFFER_SIZE, "%02d:%02d", 
 		timeVal.wHour, timeVal.wMinute);
 	displayTimeBuffer.translate(timeBuffer);
@@ -314,6 +314,7 @@ public:
 	MultiplayerMatchSnapshot() : m_isLoaded(FALSE) { memset(&m_randomState, 0, sizeof(m_randomState)); }
 
 	void clear() { m_isLoaded = FALSE; }
+	Bool isLoaded() const { return m_isLoaded; }
 	const MultiplayerSaveInfo &getInfo() const { return m_info; }
 
 	// Loading itself draws logic random numbers, so the state is applied a second time after everything else was loaded.
@@ -321,7 +322,6 @@ public:
 	{
 		if (m_isLoaded)
 			SetGameLogicRandomState(m_randomState);
-		m_isLoaded = FALSE;
 	}
 
 protected:
@@ -354,7 +354,12 @@ protected:
 		xfer->xferUnsignedInt(&m_randomState.baseSeed);
 
 		const Bool isOnlyReadingInfo = BitIsSet(xfer->getOptions(), XO_NO_POST_PROCESSING);
-		if (xfer->getXferMode() == XFER_LOAD && !isOnlyReadingInfo)
+		if (isOnlyReadingInfo)
+			return;
+
+		xferMapFiles(xfer);
+
+		if (xfer->getXferMode() == XFER_LOAD)
 		{
 			// Newly created objects draw logic random numbers for values that are not saved, for example the time of a
 			// turret's next idle scan. They must draw the same numbers on all machines.
@@ -365,6 +370,24 @@ protected:
 	virtual void loadPostProcess() override { }
 
 private:
+	// The map.ini of the match changes its rules. The other players can have a different version of the map, or none.
+	void xferMapFiles( Xfer *xfer )
+	{
+		std::vector<UnsignedByte> mapFiles;
+		if (xfer->getXferMode() == XFER_SAVE)
+			mapFiles = MapFiles::pack(TheGameState->getMapPathOfMapFiles(TheGlobalData->m_mapName), MapFiles::OVERRIDES);
+
+		Int size = static_cast<Int>(mapFiles.size());
+		xfer->xferInt(&size);
+		if (size < 0 || size > MAX_MAP_FILES_SIZE)
+			throw SC_INVALID_DATA;
+		mapFiles.resize(size);
+		xfer->xferUser(mapFiles.data(), size);
+
+		if (xfer->getXferMode() == XFER_LOAD && !MapFiles::unpack(mapFiles, TheGameState->getExtractedMapFilesPath(), MapFiles::OVERRIDES))
+			throw SC_INVALID_DATA;
+	}
+
 	void fillInfoFromMatch()
 	{
 		const AsciiString &mapName = TheGlobalData->m_mapName;
@@ -382,6 +405,8 @@ private:
 				(TheNetwork != nullptr && TheNetwork->isPlayerConnected(i));
 		}
 	}
+
+	static constexpr Int MAX_MAP_FILES_SIZE = 64 * 1024 * 1024;
 
 	MultiplayerSaveInfo m_info;
 	GameLogicRandomState m_randomState;
@@ -656,15 +681,27 @@ AsciiString GameState::findNextSaveFilename( UnicodeString desc )
 }
 
 // ------------------------------------------------------------------------------------------------
-Bool GameState::isSavingMultiplayerGame() const
+AsciiString GameState::getExtractedMapFilesPath() const
+{
+	return getFilePathInSaveDirectory("MapFiles/extracted.map");
+}
+
+// ------------------------------------------------------------------------------------------------
+AsciiString GameState::getMapPathOfMapFiles( const AsciiString& mapPath ) const
+{
+	if (!isInSaveDirectory(mapPath))
+		return mapPath;
+	return s_multiplayerMatchSnapshot.isLoaded() ? getExtractedMapFilesPath() : m_gameInfo.pristineMapName;
+}
+
+// ------------------------------------------------------------------------------------------------
+Bool GameState::isMultiplayerMatch() const
 {
 	switch (TheGameLogic->getGameMode())
 	{
 		case GAME_LAN:
 		case GAME_INTERNET:
 			return TheGameInfo != nullptr;
-		case GAME_REPLAY:
-			return TheGameInfo != nullptr && TheRecorder && TheRecorder->isPlaybackMode() && TheRecorder->isMultiplayer();
 		case GAME_SKIRMISH:
 			// a loaded multiplayer save runs as a skirmish with several human players
 			return TheGameInfo != nullptr && TheGameInfo->isMultiPlayer();
@@ -683,7 +720,7 @@ SaveResult GameState::saveGame( AsciiString filename, UnicodeString desc,
 
 	// GeneralsX @feature Bluejanis 15/12/2026 Players copy multiplayer saves to each other, so the number of a normal
 	// save could already be taken on the other machine.
-	if( filename.isEmpty() && isSavingMultiplayerGame() )
+	if( filename.isEmpty() && isMultiplayerMatch() )
 	{
 		SYSTEMTIME now;
 		GetLocalTime( &now );
@@ -1801,7 +1838,7 @@ void GameState::xferSaveData( Xfer *xfer, SnapshotType which )
 			DEBUG_LOG(("Looking at block '%s'", blockName.str()));
 
 			// single player saves keep drawing new random numbers after each load
-			if( blockInfo->snapshot == &s_multiplayerMatchSnapshot && !isSavingMultiplayerGame() )
+			if( blockInfo->snapshot == &s_multiplayerMatchSnapshot && !isMultiplayerMatch() )
 				continue;
 
 			//

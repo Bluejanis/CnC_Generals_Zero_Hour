@@ -490,31 +490,10 @@ static void setEditDescription( GameWindow *editControl )
 }
 
 //----------------------------------------------------------------------------------------------
-/** Which type of save this menu creates */
-//----------------------------------------------------------------------------------------------
-static SaveFileType getSaveFileType()
-{
-	// GeneralsX @feature Bluejanis 15/12/2026 A network game can only save, but its saves are normal ones.
-	if( currentLayoutType == SLLT_SAVE_AND_LOAD || TheGameLogic->isInMultiplayerGame() )
-		return SAVE_FILE_TYPE_NORMAL;
-	return SAVE_FILE_TYPE_MISSION;
-}
-
-//----------------------------------------------------------------------------------------------
-// GeneralsX @feature Bluejanis 15/12/2026 Explains how to load a save that belongs to several players.
-//----------------------------------------------------------------------------------------------
 static Bool needsMultiplayerLobby( const AsciiString &filename )
 {
 	MultiplayerSaveInfo info;
-	if( !MultiplayerSave::readInfo( filename, info ) || info.getNeededHumanCount() <= 1 )
-		return FALSE;
-
-	MessageBoxOk(
-		TheGameText->FETCH_OR_SUBSTITUTE( "GUI:MultiplayerSaveTitle", L"MULTIPLAYER SAVE" ),
-		TheGameText->FETCH_OR_SUBSTITUTE( "GUI:MultiplayerSaveNeedsLobby",
-			L"This match has several players. To continue it, create a multiplayer game and select this save with \"Load Game\"." ),
-		nullptr );
-	return TRUE;
+	return TheGameState->getMultiplayerSaveInfoFromFile( filename, info ) && info.getNeededHumanCount() > 1;
 }
 
 //----------------------------------------------------------------------------------------------
@@ -528,8 +507,16 @@ static void processLoadButtonPress(GameWindow *window)
 	if( selectedGameInfo )
 	{
 
+		// GeneralsX @feature Bluejanis 15/12/2026 Explain how to load a save that belongs to several players.
 		if( needsMultiplayerLobby( selectedGameInfo->filename ) )
+		{
+			MessageBoxOk(
+				TheGameText->FETCH_OR_SUBSTITUTE( "GUI:MultiplayerSaveTitle", L"MULTIPLAYER SAVE" ),
+				TheGameText->FETCH_OR_SUBSTITUTE( "GUI:MultiplayerSaveNeedsLobby",
+					L"This match has several players. To continue it, create a multiplayer game and select this save with \"Load Game\"." ),
+				nullptr );
 			return;
+		}
 
 		//
 		// if we're in the shell we do not need a confirmation dialog that states we will
@@ -816,18 +803,10 @@ WindowMsgHandledType SaveLoadMenuSystem( GameWindow *window, UnsignedInt msg,
 					// close save menu
 					closeSaveMenu( window );
 
-					//
-					// given the context of this menu figure out which type of save game we're actually
-					// saving right now.  As it turns out, when this menu is used in the save only
-					// mode it means that the save is a mission save between maps because you can only
-					// save the game between maps and can of course not load one
-					//
-					const SaveFileType fileType = getSaveFileType();
-
 					// save the game
 					AsciiString filename;
 					filename = selectedGameInfo->filename;
-					presentSaveResult( TheGameState->saveGame( filename, selectedGameInfo->saveGameInfo.description, fileType ) );
+					presentSaveResult( TheGameState->saveGame( filename, selectedGameInfo->saveGameInfo.description, SAVE_FILE_TYPE_NORMAL ) );
 
 /*
 					// set the description text entry field to default value
@@ -875,19 +854,11 @@ WindowMsgHandledType SaveLoadMenuSystem( GameWindow *window, UnsignedInt msg,
 				// get save filename
 				AvailableGameInfo *selectedGameInfo = getSelectedSaveFileInfo( listboxGames );
 
-				//
-				// given the context of this menu figure out which type of save game we're actually
-				// saving right now.  As it turns out, when this menu is used in the save only
-				// mode it means that the save is a mission save between maps because you can only
-				// save the game between maps and can of course not load one
-				//
-				const SaveFileType fileType = getSaveFileType();
-
 				// save the game
 				AsciiString filename;
 				if( selectedGameInfo )
 					filename = selectedGameInfo->filename;
-				presentSaveResult( TheGameState->saveGame( filename, desc, fileType ) );
+				presentSaveResult( TheGameState->saveGame( filename, desc, SAVE_FILE_TYPE_NORMAL ) );
 
 			}
 			else if( controlID == buttonSaveDescCancel )

@@ -27,7 +27,10 @@
 #include "Common/GameEngine.h"
 #include "Common/GameState.h"
 #include "Common/GlobalData.h"
+#include "Common/LobbyTransfer.h"
 #include "Common/LocalFileSystem.h"
+#include "Common/RandomValue.h"
+#include "GameClient/DisconnectMenu.h"
 #include "GameClient/GadgetListBox.h"
 #include "GameClient/GameText.h"
 #include "GameClient/GameWindow.h"
@@ -52,6 +55,7 @@ constexpr Int MAX_DISPLAYED_DESCRIPTION_LENGTH = 40;
 AsciiString s_queuedFilePath;
 GameMode s_networkGameMode = GAME_NONE;
 Bool s_isLoading = FALSE;
+Bool s_isAutoSaveQueued = FALSE;
 
 // The name comes from another machine, so it must not be able to point to another directory.
 AsciiString getSafeFileName(const AsciiString &announcedFileName, UnsignedInt crc)
@@ -112,7 +116,7 @@ UnicodeString getListText(const MultiplayerSaveInfo &info)
 	return text;
 }
 
-void abortNetworkGame()
+void abortSavedMatch()
 {
 	if (TheGameLogic->isInGame())
 		TheGameLogic->clearGameData(FALSE);
@@ -154,6 +158,11 @@ Int MultiplayerSaveInfo::getNeededHumanCount() const
 	return count;
 }
 
+Bool MultiplayerSave::isSavedMatch(const GameInfo &lobby)
+{
+	return isSaveFile(lobby.getMap());
+}
+
 Bool MultiplayerSave::isSaveFile(const AsciiString &mapPath)
 {
 	return mapPath.endsWithNoCase(".sav") && TheGameState->isInSaveDirectory(mapPath);
@@ -175,16 +184,11 @@ UnicodeString MultiplayerSave::getDisplayName(const MultiplayerSaveInfo &info, U
 	return name;
 }
 
-Bool MultiplayerSave::isDisplayName(const AsciiString &mapName)
-{
-	return mapName.startsWith(DISPLAY_NAME_PREFIX);
-}
-
 UnsignedInt MultiplayerSave::getCRCFromDisplayName(const AsciiString &mapName)
 {
 	UnsignedInt crc = 0;
 	const char *checksum = strrchr(mapName.str(), '[');
-	if (!isDisplayName(mapName) || checksum == nullptr || sscanf(checksum, "[%8X]", &crc) != 1)
+	if (!mapName.startsWith(DISPLAY_NAME_PREFIX) || checksum == nullptr || sscanf(checksum, "[%8X]", &crc) != 1)
 		return 0;
 	return crc;
 }
@@ -244,12 +248,7 @@ void MultiplayerSave::populateListbox(GameWindow *listbox, const AsciiString &se
 	GadgetListBoxSetSelected(listbox, selectedRow);
 }
 
-Bool MultiplayerSave::readInfo(const AsciiString &filePath, MultiplayerSaveInfo &info)
-{
-	return TheGameState->getMultiplayerSaveInfoFromFile(filePath, info);
-}
-
-Bool MultiplayerSave::findSlots(const MultiplayerSaveInfo &info, const GameInfo &lobby, SlotAssignment &assignment)
+Bool MultiplayerSave::matchPlayersToSlots(const MultiplayerSaveInfo &info, const GameInfo &lobby, SlotAssignment &assignment)
 {
 	Bool isTaken[MAX_SLOTS] = {};
 	Int humans = 0;
@@ -290,56 +289,18 @@ Bool MultiplayerSave::findSlots(const MultiplayerSaveInfo &info, const GameInfo 
 	return TRUE;
 }
 
-UnicodeString MultiplayerSave::getTransferStartedText()
-{
-	return TheGameText->FETCH_OR_SUBSTITUTE("GUI:MultiplayerSaveTransferStarted", L"Copying the saved match from the host...");
-}
-
-UnicodeString MultiplayerSave::getTransferFinishedText()
-{
-	return TheGameText->FETCH_OR_SUBSTITUTE("GUI:MultiplayerSaveTransferFinished", L"The saved match is ready.");
-}
-
-UnicodeString MultiplayerSave::getTransferFailedText()
-{
-	return TheGameText->FETCH_OR_SUBSTITUTE("GUI:MultiplayerSaveTransferFailed",
-		L"The saved match could not be copied from the host.");
-}
-
-UnicodeString MultiplayerSave::getTransferProblem(const GameInfo &lobby)
-{
-	UnicodeString names;
-	for (Int i = 0; i < MAX_SLOTS; ++i)
-	{
-		const GameSlot *slot = lobby.getConstSlot(i);
-		if (!slot->isHuman() || slot->hasMap() || i == lobby.getLocalSlotNum())
-			continue;
-		// Players can only accept when they have the save.
-		if (slot->isAccepted())
-			continue;
-		if (!names.isEmpty())
-			names.concat(L", ");
-		names.concat(slot->getName());
-	}
-	if (names.isEmpty())
-		return UnicodeString::TheEmptyString;
-
-	return TheGameText->FETCH_OR_SUBSTITUTE_FORMAT("GUI:MultiplayerSaveStillCopying",
-		L"The save is still being copied to: %ls", names.str());
-}
-
 UnicodeString MultiplayerSave::getStartProblem(const GameInfo &lobby)
 {
-	if (!isSaveFile(lobby.getMap()))
+	if (!isSavedMatch(lobby))
 		return UnicodeString::TheEmptyString;
 
 	MultiplayerSaveInfo info;
-	if (!readInfo(lobby.getMap(), info))
+	if (!TheGameState->getMultiplayerSaveInfoFromFile(lobby.getMap(), info))
 		return TheGameText->FETCH_OR_SUBSTITUTE("GUI:SaveGameLoadFailed", L"The saved game file could not be opened or is invalid.");
 
 	SlotAssignment assignment;
-	if (findSlots(info, lobby, assignment))
-		return getTransferProblem(lobby);
+	if (matchPlayersToSlots(info, lobby, assignment))
+		return LobbyTransfer::getStartProblem(lobby);
 
 	UnicodeString names;
 	for (Int i = 0; i < MAX_SLOTS; ++i)
@@ -359,7 +320,7 @@ Bool MultiplayerSave::assignSlotsOfGame(Game &game)
 {
 	MultiplayerSaveInfo info;
 	SlotAssignment assignment;
-	if (!readInfo(game.getMap(), info) || !findSlots(info, game, assignment))
+	if (!TheGameState->getMultiplayerSaveInfoFromFile(game.getMap(), info) || !matchPlayersToSlots(info, game, assignment))
 		return FALSE;
 
 	Slot lobbySlots[MAX_SLOTS];
@@ -405,22 +366,49 @@ Bool MultiplayerSave::assignSlots(NGMPGame &game)
 }
 #endif
 
-void MultiplayerSave::queueNetworkLoad(const AsciiString &filePath, GameMode gameMode)
+void MultiplayerSave::queueSavedMatch(const AsciiString &filePath, GameMode gameMode)
 {
 	s_queuedFilePath = filePath;
 	s_networkGameMode = gameMode;
 }
 
-Bool MultiplayerSave::isLoadingNetworkGame()
+void MultiplayerSave::queueAutoSave()
+{
+	s_isAutoSaveQueued = TRUE;
+}
+
+void MultiplayerSave::update()
+{
+	if (!s_queuedFilePath.isEmpty())
+		continueQueuedMatch();
+
+	if (s_isAutoSaveQueued)
+	{
+		s_isAutoSaveQueued = FALSE;
+		autoSave();
+	}
+}
+
+void MultiplayerSave::autoSave()
+{
+	if (TheNetwork == nullptr || !TheGameLogic->isInMultiplayerGame())
+		return;
+
+	// The seed identifies the match, so each match only keeps its newest automatic save.
+	AsciiString fileName;
+	fileName.format("connection-lost_%08X.sav", GetGameLogicRandomSeed());
+	const SaveResult result = TheGameState->saveGame(fileName, L"Connection lost", SAVE_FILE_TYPE_NORMAL);
+	if (result.saveCode == SC_OK)
+		TheDisconnectMenu->showChat(L"The match was saved. You can continue it later with \"Load Game\" in a lobby.");
+}
+
+Bool MultiplayerSave::isContinuingSavedMatch()
 {
 	return s_isLoading;
 }
 
-void MultiplayerSave::loadQueuedNetworkGame()
+void MultiplayerSave::continueQueuedMatch()
 {
-	if (s_queuedFilePath.isEmpty())
-		return;
-
 	AvailableGameInfo gameInfo;
 	gameInfo.filename = s_queuedFilePath;
 	gameInfo.next = nullptr;
@@ -430,6 +418,8 @@ void MultiplayerSave::loadQueuedNetworkGame()
 	// The other players can have stopped the match in the meantime.
 	if (TheNetwork == nullptr)
 		return;
+
+	TheNetwork->prepareContinuedMatch();
 
 	Bool isLoaded = FALSE;
 	s_isLoading = TRUE;
@@ -448,12 +438,12 @@ void MultiplayerSave::loadQueuedNetworkGame()
 	s_isLoading = FALSE;
 
 	if (isLoaded)
-		TheGameLogic->startLoadedNetworkGame();
+		TheGameLogic->startContinuedMatch();
 	else
-		abortNetworkGame();
+		abortSavedMatch();
 }
 
-void MultiplayerSave::continueAsNetworkGame(const GameInfo &savedGame)
+void MultiplayerSave::applySavedMatchToLobby(const GameInfo &savedGame)
 {
 	GameInfo *lobbyGame = nullptr;
 	if (s_networkGameMode == GAME_LAN && TheLAN)

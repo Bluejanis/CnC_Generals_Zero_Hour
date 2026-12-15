@@ -1036,8 +1036,8 @@ void GameEngine::update()
 			TheGameClient->UPDATE();
 			TheMessageStream->propagateMessages();
 
-			// GeneralsX @feature Bluejanis 15/12/2026 Continue a saved match that was started in a lobby.
-			MultiplayerSave::loadQueuedNetworkGame();
+			// GeneralsX @feature Bluejanis 15/12/2026 Load or save a multiplayer match between two frames.
+			MultiplayerSave::update();
 
 			if (TheNetwork != nullptr)
 			{

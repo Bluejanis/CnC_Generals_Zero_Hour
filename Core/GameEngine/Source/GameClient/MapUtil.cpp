@@ -536,14 +536,14 @@ void MapCache::addSavedMatch(const AsciiString &filePath, const AsciiString &key
 		return;
 	}
 
-	const std::map<AsciiString, WinTimeStamp>::const_iterator singlePlayerSave = m_singlePlayerSaves.find(key);
-	if (singlePlayerSave != m_singlePlayerSaves.end() && isSameTime(singlePlayerSave->second))
+	const std::map<AsciiString, WinTimeStamp>::const_iterator ignoredSave = m_ignoredSaves.find(key);
+	if (ignoredSave != m_ignoredSaves.end() && isSameTime(ignoredSave->second))
 		return;
 
 	MultiplayerSaveInfo info;
-	if (!MultiplayerSave::readInfo(filePath, info))
+	if (!TheGameState->getMultiplayerSaveInfoFromFile(filePath, info))
 	{
-		m_singlePlayerSaves[key] = timestamp;
+		m_ignoredSaves[key] = timestamp;
 		return;
 	}
 
@@ -1183,7 +1183,7 @@ Bool isValidMap( AsciiString mapName, Bool isMultiplayer )
 	TheMapCache->updateCache();
 
 	const MapMetaData *mapData = TheMapCache->findMap(mapName);
-	return mapData != nullptr && isMultiplayer == mapData->m_isMultiplayer;
+	return mapData != nullptr && isMultiplayer == mapData->m_isMultiplayer && !mapData->m_savedMatch;
 }
 
 //-------------------------------------------------------------------------------------------------

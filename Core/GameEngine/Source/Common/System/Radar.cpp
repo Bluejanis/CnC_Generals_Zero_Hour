@@ -33,6 +33,9 @@
 #include "Common/GameAudio.h"
 #include "Common/GameState.h"
 #include "Common/GameUtility.h"
+#if RTS_ZEROHOUR
+#include "Common/MultiplayerSave.h"
+#endif
 #include "Common/MiscAudio.h"
 #include "Common/Radar.h"
 #include "Common/Player.h"
@@ -71,6 +74,30 @@ void Radar::deleteList( RadarObject **list )
 		(*list)->friend_getObject()->friend_setRadarData( nullptr );
 		deleteInstance(*list);
 		*list = nextObject;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+// GeneralsX @feature Bluejanis 15/12/2026 A save contains the lists of the player who created it, but another player of
+// the same match can load it.
+//-------------------------------------------------------------------------------------------------
+void Radar::reassignObjectsToLists()
+{
+	RadarObject *lists[] = { m_localObjectList, m_objectList };
+	m_localObjectList = nullptr;
+	m_objectList = nullptr;
+
+	for( RadarObject *radarObject : lists )
+	{
+		while( radarObject )
+		{
+			RadarObject *nextObject = radarObject->friend_getNext();
+			Object *obj = radarObject->friend_getObject();
+			radarObject->friend_setNext( nullptr );
+			assignObjectColorToRadarObject( radarObject, obj );
+			linkRadarObject( radarObject, obj->isLocallyControlled() ? &m_localObjectList : &m_objectList );
+			radarObject = nextObject;
+		}
 	}
 }
 
@@ -1383,7 +1410,11 @@ void Radar::xfer( Xfer *xfer )
 		// radar force on
 		value = m_radarForceOn[localPlayerIndex];
 		xfer->xferBool( &value );
-		m_radarForceOn[localPlayerIndex] = value;
+#if RTS_ZEROHOUR
+		// GeneralsX @feature Bluejanis 15/12/2026 Only the player who saved the match could have been defeated.
+		if( !MultiplayerSave::isContinuingSavedMatch() )
+#endif
+			m_radarForceOn[localPlayerIndex] = value;
 	}
 	else
 	{
@@ -1442,6 +1473,8 @@ void Radar::xfer( Xfer *xfer )
 // ------------------------------------------------------------------------------------------------
 void Radar::loadPostProcess()
 {
+
+	reassignObjectsToLists();
 
 	//
 	// refresh the radar texture now that all the objects (specifically bridges) have

@@ -33,7 +33,6 @@
 #include "Common/GameEngine.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/MessageStream.h"
-#include "Common/MultiplayerSave.h"
 #include "Common/UserPreferences.h"
 #include "GameClient/WindowLayout.h"
 #include "GameClient/Gadget.h"
@@ -386,12 +385,8 @@ WindowMsgHandledType LanMapSelectMenuSystem( GameWindow *window, UnsignedInt msg
 					const MapMetaData *md = TheMapCache ? TheMapCache->findMap(asciiMap) : nullptr;
 					if (md != nullptr)
 					{
-						if (md->m_savedMatch && md->m_CRC != TheLAN->GetMyGame()->getMapCRC())
-						{
-							// The other players tell us when they have the save. Until then we must not start.
-							for (Int i = 1; i < MAX_SLOTS; ++i)
-								TheLAN->GetMyGame()->getSlot(i)->setMapAvailability(FALSE);
-						}
+						if (md->m_savedMatch)
+							TheLAN->GetMyGame()->setMap( md->m_fileName ); // The map cache only knows the name in lower case
 						TheLAN->GetMyGame()->getSlot(0)->setMapAvailability(true);
 						TheLAN->GetMyGame()->setMapCRC( md->m_CRC );
 						TheLAN->GetMyGame()->setMapSize( md->m_filesize );

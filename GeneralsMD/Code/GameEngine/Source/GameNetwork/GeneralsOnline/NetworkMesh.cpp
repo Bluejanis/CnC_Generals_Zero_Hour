@@ -538,13 +538,13 @@ void NetworkMesh::SendACPacket(uint32_t userID, const void* pData, uint32_t data
 	}
 }
 
-void NetworkMesh::SendSaveTransferPacket(int64_t userID, const void* pData, uint32_t dataLen)
+void NetworkMesh::SendLobbyTransferPacket(int64_t userID, const void* pData, uint32_t dataLen)
 {
 	std::lock_guard<std::recursive_mutex> lock(m_mapConnectionsMutex);
 	auto it = m_mapConnections.find(userID);
 	if (it != m_mapConnections.end())
 	{
-		it->second.SendPacket(ENetworkChannels::SaveTransfer, pData, dataLen);
+		it->second.SendPacket(ENetworkChannels::LobbyTransfer, pData, dataLen);
 	}
 }
 
@@ -970,7 +970,7 @@ void NetworkMesh::SendACPacket(uint32_t, const void*, uint32_t)
 {
 }
 
-void NetworkMesh::SendSaveTransferPacket(int64_t, const void*, uint32_t)
+void NetworkMesh::SendLobbyTransferPacket(int64_t, const void*, uint32_t)
 {
 }
 

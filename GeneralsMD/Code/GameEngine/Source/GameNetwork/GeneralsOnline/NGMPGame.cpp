@@ -4,6 +4,8 @@
 #include "GameNetwork/GeneralsOnline/NetworkMesh.h"
 #include "GameNetwork/GeneralsOnline/NextGenTransport.h"
 #include "GameLogic/VictoryConditions.h"
+#include "Common/FileSystem.h"
+#include "Common/GameState.h"
 #include "Common/MultiplayerSave.h"
 #include "Common/PlayerList.h"
 #include "Common/Player.h"
@@ -35,21 +37,44 @@ NGMPGameSlot::NGMPGameSlot()
 	m_userID = -1;
 }
 
-static SaveTransfer createSaveTransfer()
+static LobbyTransfer createLobbyTransfer()
 {
-	SaveTransfer::Limits limits;
+	LobbyTransfer::Limits limits;
 	limits.maxMessageLength = 8 * 1024;
 	limits.maxRequestedChunks = 8;
 	limits.resendDelay = 5000; // The connection repeats lost packets itself, this is for a host that was not ready yet
-	return SaveTransfer(limits, [](SaveTransfer::PeerID peer, const UnsignedByte *data, Int length) {
+	limits.timeout = 30000;
+	return LobbyTransfer(limits, [](LobbyTransfer::PeerID peer, const UnsignedByte *data, Int length) {
 		NetworkMesh *mesh = NGMP_OnlineServicesManager::GetNetworkMesh();
 		if (mesh)
-			mesh->SendSaveTransferPacket(peer, data, length);
+			mesh->SendLobbyTransferPacket(peer, data, length);
 	});
 }
 
+static AsciiString getMapBaseName(const AsciiString &mapPath)
+{
+	AsciiString name = getFileName(mapPath.str());
+	FileSystem::removeExtension(name);
+	return name;
+}
+
+// The lobby server only knows the file name of a map. Returns an empty path if there is no valid one.
+static AsciiString getCustomMapPath(const AsciiString &fileName)
+{
+	const AsciiString name = getMapBaseName(fileName);
+	if (name.isEmpty())
+		return AsciiString::TheEmptyString;
+
+	AsciiString portablePath = "UserData\\Maps\\";
+	portablePath.concat(name);
+	portablePath.concat("\\");
+	portablePath.concat(name);
+	portablePath.concat(".map");
+	return TheGameState->portableMapPathToRealMapPath(portablePath);
+}
+
 NGMPGame::NGMPGame()
-	: m_saveTransfer(createSaveTransfer())
+	: m_lobbyTransfer(createLobbyTransfer())
 {
 	cleanUpSlotPointers();
 	setLocalIP(0);
@@ -78,10 +103,13 @@ NGMPGame::~NGMPGame()
 
 void NGMPGame::SyncWithLobby(LobbyEntry& lobby)
 {
+	if (isGameInProgress())
+		return;
+
 	if (TheMapCache)
 	{
 		TheMapCache->updateCache();
-		// GeneralsX @feature Bluejanis 15/12/2026 The same save can have a different name here.
+		// GeneralsX @feature Bluejanis 15/12/2026 Saves are found by their checksum.
 		const UnsignedInt saveCRC = MultiplayerSave::getCRCFromDisplayName(lobby.map_name.c_str());
 		const AsciiString savePath = saveCRC ? MultiplayerSave::findFile(lobby.map_path.c_str(), saveCRC) : AsciiString::TheEmptyString;
 		const MapMetaData *pMap = TheMapCache->findMap(saveCRC ? savePath : AsciiString(lobby.map_path.c_str()));
@@ -90,7 +118,12 @@ void NGMPGame::SyncWithLobby(LobbyEntry& lobby)
 			pMap = TheMapCache->findMap(lobby.map_name.c_str());
 		}
 
-		if (pMap)
+		// GeneralsX @feature Bluejanis 15/12/2026 A missing custom map gets the path that it is copied to.
+		const Bool isOtherMap = pMap && !lobby.map_official && !saveCRC && (pMap->m_isOfficial ||
+			getMapBaseName(pMap->m_fileName).compareNoCase(getMapBaseName(lobby.map_path.c_str())) != 0);
+		const AsciiString customMapPath = lobby.map_official ? AsciiString::TheEmptyString : getCustomMapPath(lobby.map_path.c_str());
+
+		if (pMap && !isOtherMap)
 		{
 			getGameSpySlot(0)->setMapAvailability(TRUE);
 			setMapCRC(pMap->m_CRC);
@@ -104,7 +137,7 @@ void NGMPGame::SyncWithLobby(LobbyEntry& lobby)
 		}
 		else
 		{
-			setMap(lobby.map_path.c_str());
+			setMap(customMapPath.isNotEmpty() ? customMapPath : AsciiString(lobby.map_path.c_str()));
 		}
 	}
 	else
@@ -118,6 +151,7 @@ void NGMPGame::SyncWithLobby(LobbyEntry& lobby)
 	setSeed(lobby.rng_seed);
 	setAllowObservers(lobby.allow_observers);
 	setHasPassword(lobby.passworded);
+	m_hostUserID = lobby.owner;
 	setExeCRC(lobby.exe_crc);
 	setIniCRC(lobby.ini_crc);
 
@@ -194,9 +228,6 @@ void NGMPGame::UpdateSlotsFromCurrentLobby()
 				slot->setMapAvailability(pLobbyMember.has_map);
 				slot->m_userID = pLobbyMember.user_id;
 
-				// The server only knows what we report.
-				if (MultiplayerSave::isSaveFile(getMap()) && pLobbyMember.m_SlotIndex == getLocalSlotNum())
-					slot->setMapAvailability(TheMapCache->findMap(getMap()) != nullptr);
 			}
 			else
 			{
@@ -214,9 +245,45 @@ void NGMPGame::UpdateSlotsFromCurrentLobby()
 			}
 		}
 	}
+	updateMapAvailability();
 }
 
-void NGMPGame::handleSaveTransferMessages()
+// GeneralsX @feature Bluejanis 15/12/2026 The lobby server does not know who has a custom map or a save.
+void NGMPGame::updateMapAvailability()
+{
+	if (!LobbyTransfer::isTransferable(getMap()))
+		return;
+
+	const Int localSlotNum = getLocalSlotNum();
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		NGMPGameSlot &slot = m_Slots[i];
+		if (!slot.isHuman())
+			continue;
+
+		if (i == localSlotNum)
+			slot.setMapAvailability(hasSelectedMap());
+		else if (amIHost() && (MultiplayerSave::isSavedMatch(*this) || m_lobbyTransfer.isMissingFile(slot.m_userID)))
+			slot.setMapAvailability(m_lobbyTransfer.hasConfirmed(slot.m_userID));
+	}
+}
+
+// Returns 0 if a host with an older version did not tell us the checksum.
+UnsignedInt NGMPGame::getSelectedMapCRC() const
+{
+	if (amIHost() || MultiplayerSave::isSavedMatch(*this))
+		return getMapCRC();
+	return m_lobbyTransfer.getAnnouncedCRC(getMap(), m_hostUserID);
+}
+
+Bool NGMPGame::hasSelectedMap() const
+{
+	const MapMetaData *map = TheMapCache->findMap(getMap());
+	const UnsignedInt selectedCRC = getSelectedMapCRC();
+	return map && (selectedCRC == 0 || map->m_CRC == selectedCRC);
+}
+
+void NGMPGame::handleLobbyTransferMessages()
 {
 	NetworkMesh *mesh = NGMP_OnlineServicesManager::GetNetworkMesh();
 	if (mesh == nullptr)
@@ -235,91 +302,82 @@ void NGMPGame::handleSaveTransferMessages()
 		{
 			const uint8_t *data = static_cast<const uint8_t *>(messages[i]->GetData());
 			const Int length = static_cast<Int>(messages[i]->m_cbSize);
-			if (isPlayer && length > 1 && data[0] == static_cast<uint8_t>(ENetworkChannels::SaveTransfer))
-				m_saveTransfer.handleMessage(connection.first, data + 1, length - 1);
+			if (isPlayer && length > 1 && data[0] == static_cast<uint8_t>(ENetworkChannels::LobbyTransfer))
+				m_lobbyTransfer.handleMessage(connection.first, data + 1, length - 1);
 			messages[i]->Release();
 		}
 	}
 }
 
-void NGMPGame::reportHasMap(UnsignedInt saveCRC, Bool hasMap)
+Bool NGMPGame::updateLobbyTransfer(UnicodeString &message)
 {
-	if (saveCRC == m_reportedSaveCRC && hasMap == m_reportedHasMap)
-		return;
-	m_reportedSaveCRC = saveCRC;
-	m_reportedHasMap = hasMap;
-
-	NGMP_OnlineServices_LobbyInterface *lobbyInterface = NGMP_OnlineServicesManager::GetInterface<NGMP_OnlineServices_LobbyInterface>();
-	if (lobbyInterface)
-		lobbyInterface->UpdateCurrentLobby_HasMap(hasMap);
-}
-
-Bool NGMPGame::updateSaveTransfer(UnicodeString &message)
-{
-	NGMP_OnlineServices_LobbyInterface *lobbyInterface = NGMP_OnlineServicesManager::GetInterface<NGMP_OnlineServices_LobbyInterface>();
 	const Int localSlotNum = getLocalSlotNum();
 
 	// From the start of the match on, the network of the game reads the messages of the connections.
-	if (lobbyInterface == nullptr || localSlotNum < 0 || isGameInProgress())
+	if (localSlotNum < 0 || isGameInProgress() || !LobbyTransfer::isTransferable(getMap()))
 	{
-		m_saveTransfer.stop();
+		m_lobbyTransfer.stop();
 		return FALSE;
 	}
 
-	const LobbyEntry &lobby = lobbyInterface->GetCurrentLobby();
-	const UnsignedInt saveCRC = MultiplayerSave::getCRCFromDisplayName(lobby.map_name.c_str());
-	if (saveCRC == 0 || saveCRC != getMapCRC() || !MultiplayerSave::isSaveFile(getMap()))
-	{
-		m_saveTransfer.stop();
-		if (saveCRC == 0)
-			reportHasMap(0, TRUE);
-		return FALSE;
-	}
+	handleLobbyTransferMessages();
+	updateMapAvailability();
 
-	// Players only copy files in lobbies with a password, because only there they know who the host is.
-	if (!lobby.passworded && m_passwordHintCRC != saveCRC)
+	const Bool isSavedMatch = MultiplayerSave::isSavedMatch(*this);
+	const UnsignedInt mapCRC = getSelectedMapCRC();
+	const Bool hasMap = getSlot(localSlotNum)->hasMap();
+
+	// A save runs code paths that are not made for data from strangers. With a password, the players know who the host is.
+	const Bool isAllowed = !isSavedMatch || getHasPassword();
+	if (!isAllowed && m_passwordHintCRC != mapCRC && (amIHost() || !hasMap))
 	{
-		m_passwordHintCRC = saveCRC;
-		if (amIHost() || !getSlot(localSlotNum)->hasMap())
-		{
-			message = TheGameText->FETCH_OR_SUBSTITUTE("GUI:MultiplayerSaveNeedsPassword",
-				L"This lobby has no password. The saved match is only copied to other players in a lobby with a password.");
-		}
+		m_passwordHintCRC = mapCRC;
+		message = TheGameText->FETCH_OR_SUBSTITUTE("GUI:MultiplayerSaveNeedsPassword",
+			L"This lobby has no password. The saved match is only copied to other players in a lobby with a password.");
 	}
 
 	if (amIHost())
 	{
-		handleSaveTransferMessages();
-		m_saveTransfer.offer(getMap(), saveCRC);
+		m_lobbyTransfer.offer(getMap(), mapCRC);
+
+		std::vector<LobbyTransfer::PeerID> players;
+		for (Int i = 0; i < MAX_SLOTS; ++i)
+		{
+			if (i != localSlotNum && m_Slots[i].isHuman())
+				players.push_back(m_Slots[i].m_userID);
+		}
+		if (!isSavedMatch)
+			m_lobbyTransfer.announce(players);
 		return FALSE;
 	}
 
-	const Bool hasMap = getSlot(localSlotNum)->hasMap();
-	reportHasMap(saveCRC, hasMap);
-	if (hasMap || !lobby.passworded)
+	if (mapCRC == 0)
+		return FALSE;
+
+	if (hasMap)
 	{
-		m_saveTransfer.stop();
+		m_lobbyTransfer.confirm(mapCRC, m_hostUserID);
 		return FALSE;
 	}
+	if (!isAllowed)
+		return FALSE;
 
-	handleSaveTransferMessages();
-	switch (m_saveTransfer.receive(getMap(), saveCRC, lobby.owner))
+	const LobbyTransfer::Event event = m_lobbyTransfer.receive(getMap(), mapCRC, m_hostUserID);
+	if (event == LobbyTransfer::EVENT_NONE)
+		return FALSE;
+
+	message = LobbyTransfer::getEventText(event, getMap());
+	if (event == LobbyTransfer::EVENT_RECEIVED)
 	{
-	case SaveTransfer::EVENT_STARTED:
-		message = MultiplayerSave::getTransferStartedText();
-		break;
-	case SaveTransfer::EVENT_RECEIVED:
-		message = MultiplayerSave::getTransferFinishedText();
-		SyncWithLobby(lobbyInterface->GetCurrentLobby());
-		UpdateSlotsFromCurrentLobby();
-		return TRUE;
-	case SaveTransfer::EVENT_FAILED:
-		message = MultiplayerSave::getTransferFailedText();
-		break;
-	case SaveTransfer::EVENT_NONE:
-		break;
+		TheMapCache->updateCache();
+		if (const MapMetaData *map = TheMapCache->findMap(getMap()))
+		{
+			setMapCRC(map->m_CRC);
+			setMapSize(map->m_filesize);
+		}
+		updateMapAvailability();
 	}
-	return FALSE;
+	return TRUE;
 }
 
 void NGMPGame::cleanUpSlotPointers(void)
@@ -444,7 +502,7 @@ void NGMPGame::launchGame(void)
 	TheNetwork->attachTransport(pTransport);
 
 	// GeneralsX @feature Bluejanis 15/12/2026 The connections are made for the slots of the saved match.
-	const Bool isSavedMatch = MultiplayerSave::isSaveFile(getMap());
+	const Bool isSavedMatch = MultiplayerSave::isSavedMatch(*this);
 	const Bool canLoadSave = !isSavedMatch || MultiplayerSave::assignSlots(*this);
 	TheNetwork->parseUserList(this);
 
@@ -489,7 +547,7 @@ void NGMPGame::launchGame(void)
 
 	if (isSavedMatch)
 	{
-		MultiplayerSave::queueNetworkLoad(getMap(), GAME_INTERNET);
+		MultiplayerSave::queueSavedMatch(getMap(), GAME_INTERNET);
 	}
 	else
 	{
@@ -520,6 +578,8 @@ void NGMPGame::reset(void)
 {
 	m_bHasCommittedOutcome = false;
 	m_bCommittingOutcome = false;
+	m_lobbyTransfer.stop();
+	m_passwordHintCRC = 0;
 	GameInfo::reset();
 }
 

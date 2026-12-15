@@ -281,7 +281,7 @@ void StartPressed()
 	}
 
 	// GeneralsX @feature Bluejanis 15/12/2026 The teams of a saved match come from the save.
-	const Bool isSavedMatch = MultiplayerSave::isSaveFile(myGame->getMap());
+	const Bool isSavedMatch = MultiplayerSave::isSavedMatch(*myGame);
 	const UnicodeString saveProblem = MultiplayerSave::getStartProblem(*myGame);
 	if (!saveProblem.isEmpty())
 	{
@@ -729,8 +729,7 @@ void InitLanGameGadgets()
 	windowMap = TheWindowManager->winGetWindowFromId( parentLanGameOptions,windowMapID  );
 	DEBUG_ASSERTCRASH(windowMap, ("Could not find the LanGameOptionsMenu.wnd:MapWindow" ));
 
-	// GeneralsX @feature Bluejanis 15/12/2026 Select a saved match in place of a map. Must exist before the starting cash is
-	// selected, because that enables the buttons.
+	// This must exist before the starting cash is selected, because that enables the buttons.
 	buttonLoadGameID = TheNameKeyGenerator->nameToKey( "LanGameOptionsMenu.wnd:ButtonLoadGame" );
 	buttonLoadGame = CreateLoadGameButton( buttonSelectMap, windowMap, textEntryMapDisplay, "LanGameOptionsMenu.wnd:ButtonLoadGame" );
 

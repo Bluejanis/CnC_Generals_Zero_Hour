@@ -503,7 +503,7 @@ void PlayerList::loadPostProcess()
     std::fill(m_slotIndices, m_slotIndices + ARRAY_SIZE(m_slotIndices), 255);
 
 	// GeneralsX @feature Bluejanis 15/12/2026 The network finds the players of a match by their slots.
-	if (MultiplayerSave::isLoadingNetworkGame())
+	if (MultiplayerSave::isContinuingSavedMatch())
 		assignSlotIndices(*TheGameInfo);
 }
 

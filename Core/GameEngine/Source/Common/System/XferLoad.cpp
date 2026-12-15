@@ -165,6 +165,10 @@ void XferLoad::skip( Int dataSize )
 	DEBUG_ASSERTCRASH( dataSize >=0, ("XferLoad::skip - dataSize '%d' must be greater than 0",
 										 dataSize) );
 
+	// GeneralsX @bugfix Bluejanis 15/12/2026 A damaged file must not move the reader backwards, it would never reach the end.
+	if( dataSize < 0 )
+		throw XFER_SKIP_ERROR;
+
 	// skip datasize in the file from the current position
 	if( fseek( m_fileFP, dataSize, SEEK_CUR ) != 0 )
 		throw XFER_SKIP_ERROR;

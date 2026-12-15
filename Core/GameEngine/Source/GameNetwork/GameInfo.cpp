@@ -1697,7 +1697,9 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options, Int simulat
 	if (optionsOk && sawMap && sawMapCRC && sawMapSize && sawSeed && sawSlotlist && sawCRC)
 	{
 		// GeneralsX @bugfix fbraz 05/05/2026 Recover old malformed custom-map replay headers by selecting map from cache via CRC/size.
-		if ((!mapName.isEmpty()) && TheMapCache->findMap(mapName) == nullptr)
+		// GeneralsX @bugfix Bluejanis 15/12/2026 Not in a LAN lobby: a map with the same checksum can have a different map.ini.
+		const Bool isLANLobby = dynamic_cast<LANGameInfo *>(game) != nullptr;
+		if (!isLANLobby && (!mapName.isEmpty()) && TheMapCache->findMap(mapName) == nullptr)
 		{
 			const MapMetaData* crcMatch = nullptr;
 			const MapMetaData* exactMatch = nullptr;
@@ -1743,7 +1745,7 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options, Int simulat
 			game->setSlot(i,newSlot[i]);
 
 #if RTS_ZEROHOUR
-		// GeneralsX @feature Bluejanis 15/12/2026 The same save can have a different name here.
+		// GeneralsX @feature Bluejanis 15/12/2026 Saves are found by their checksum.
 		if (isSave)
 			mapName = MultiplayerSave::findFile(mapName, mapCRC);
 #endif

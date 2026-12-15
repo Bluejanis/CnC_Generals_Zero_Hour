@@ -44,6 +44,9 @@
 #include "GameLogic/GameLogic.h" // SUPERWEAPON_RESTRICT_COUNT
 #include "GameNetwork/GameInfo.h"
 #include "Common/PlayerTemplate.h"
+#if defined(SAGE_USE_NGMP)
+#include "GameNetwork/GeneralsOnline/NGMPGame.h"
+#endif
 #include "GameNetwork/LANAPICallbacks.h" // for acceptTrueColor, etc
 #include "GameClient/ChallengeGenerals.h"
 #include <cstdint>
@@ -369,6 +372,15 @@ void PopulateStartingCashComboBox(GameWindow *comboBox, GameInfo *myGame)
 
 // -----------------------------------------------------------------------------
 
+static Bool isCopyingFromHost( const GameInfo *lobby )
+{
+#if defined(SAGE_USE_NGMP)
+	if (lobby == TheNGMPGame)
+		return TheNGMPGame->isCopyingMap();
+#endif
+	return TheLAN && lobby == TheLAN->GetMyGame() && TheLAN->isCopyingMap();
+}
+
 //  -----------------------------------------------------------------------------------------
 // The slot list displaying function
 //-------------------------------------------------------------------------------------------------
@@ -383,9 +395,9 @@ void UpdateSlotList( GameInfo *myGame, GameWindow *comboPlayer[],
 
 	const MapMetaData *mapData = TheMapCache->findMap( myGame->getMap() );
 	Bool willTransfer = TRUE;
-	if (MultiplayerSave::isSaveFile(myGame->getMap()))
+	if (MultiplayerSave::isSavedMatch(*myGame) || isCopyingFromHost(myGame))
 	{
-		willTransfer = FALSE; // A save is copied before the player can accept
+		willTransfer = FALSE; // Wait until the file is here
 	}
 	else if (mapData)
 	{
@@ -534,7 +546,6 @@ void UpdateSlotList( GameInfo *myGame, GameWindow *comboPlayer[],
 
 // -----------------------------------------------------------------------------
 
-// GeneralsX @feature Bluejanis 15/12/2026 Select a saved match in a network lobby.
 GameWindow *CreateLoadGameButton( GameWindow *buttonSelectMap, GameWindow *windowMap, GameWindow *textEntryMapDisplay, const char *name )
 {
 	const NameKeyType id = NAMEKEY(name);
@@ -589,7 +600,6 @@ void ShowSavedMatches( GameWindow *parent, GameWindow *listbox, GameWindow *radi
 	if (radioButtonUserMaps)
 		radioButtonUserMaps->winHide( TRUE );
 
-	TheMapCache->updateCache();
 	MultiplayerSave::populateListbox( listbox, selectedMap );
 
 	Int selected = -1;

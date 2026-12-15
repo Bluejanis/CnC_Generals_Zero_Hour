@@ -33,8 +33,9 @@
 #include "Common/crc.h"
 #include "Common/GameState.h"
 #if RTS_ZEROHOUR
+#include "Common/LobbyTransfer.h"
 #include "Common/MultiplayerSave.h"
-#include "Common/SaveTransfer.h"
+#include "GameClient/GameText.h"
 #endif
 #include "Common/Registry.h"
 #include "Common/GlobalData.h"
@@ -737,13 +738,15 @@ void LANAPI::handleSetAccept( LANMessage *msg, UnsignedInt senderIP )
 	}
 }
 
-UnsignedInt getMapStatusCRC(const GameInfo &game);
-
 void LANAPI::handleHasMap( LANMessage *msg, UnsignedInt senderIP )
 {
 	if (!m_inLobby && m_currentGame)
 	{
-		if (getMapStatusCRC(*m_currentGame) != msg->MapStatus.mapCRC)
+		CRC mapNameCRC;
+//	mapNameCRC.computeCRC(m_currentGame->getMap().str(), m_currentGame->getMap().getLength());
+		AsciiString portableMapName = TheGameState->realMapPathToPortableMapPath(m_currentGame->getMap());
+		mapNameCRC.computeCRC(portableMapName.str(), portableMapName.getLength());
+		if (mapNameCRC.get() != msg->MapStatus.mapCRC)
 		{
 			return;
 		}
@@ -873,64 +876,88 @@ void LANAPI::handleInActive(LANMessage *msg, UnsignedInt senderIP) {
 }
 
 #if RTS_ZEROHOUR
-// GeneralsX @feature Bluejanis 15/12/2026 Copy the selected save to the players that do not have it.
-void LANAPI::handleSaveTransfer( LANMessage *msg, UnsignedInt senderIP )
+// GeneralsX @feature Bluejanis 15/12/2026 Copy the selected map or save to the players that do not have it.
+void LANAPI::handleLobbyTransfer( LANMessage *msg, UnsignedInt senderIP )
 {
 	if (m_inLobby || !m_currentGame || m_currentGame->isGameInProgress() ||
-		msg->SaveTransfer.length > sizeof(msg->SaveTransfer.data))
+		msg->LobbyTransfer.length > sizeof(msg->LobbyTransfer.data))
 		return;
 
 	for (Int i = 0; i < MAX_SLOTS; ++i)
 	{
 		if (m_currentGame->getSlot(i)->isHuman() && m_currentGame->getIP(i) == senderIP)
 		{
-			m_saveTransfer->handleMessage(senderIP, msg->SaveTransfer.data, msg->SaveTransfer.length);
+			m_lobbyTransfer->handleMessage(senderIP, msg->LobbyTransfer.data, msg->LobbyTransfer.length);
 			return;
 		}
 	}
 }
 
-void LANAPI::updateSaveTransfer()
+// Players with an older version do not confirm that they have a map, but they report it with MSG_MAP_AVAILABILITY.
+void LANAPI::updateMapAvailability()
+{
+	const Bool isSavedMatch = MultiplayerSave::isSavedMatch(*m_currentGame);
+	for (Int i = 1; i < MAX_SLOTS; ++i)
+	{
+		GameSlot *slot = m_currentGame->getSlot(i);
+		const Bool hasConfirmed = m_lobbyTransfer->hasConfirmed(m_currentGame->getIP(i));
+		if (slot->isHuman() && (isSavedMatch || hasConfirmed))
+			slot->setMapAvailability(hasConfirmed);
+	}
+}
+
+void LANAPI::updateLobbyTransfer()
 {
 	const Bool isInGameSetup = !m_inLobby && m_currentGame && m_currentGame->isInGame() &&
 		!m_currentGame->isGameInProgress() && m_currentGame->getLocalSlotNum() >= 0;
-	if (!isInGameSetup || !MultiplayerSave::isSaveFile(m_currentGame->getMap()))
+	if (!isInGameSetup || !LobbyTransfer::isTransferable(m_currentGame->getMap()))
 	{
-		m_saveTransfer->stop();
+		m_lobbyTransfer->stop();
 		return;
 	}
 
+	const AsciiString mapPath = m_currentGame->getMap();
+	const UnsignedInt mapCRC = m_currentGame->getMapCRC();
 	if (AmIHost())
 	{
-		m_saveTransfer->offer(m_currentGame->getMap(), m_currentGame->getMapCRC());
+		m_lobbyTransfer->offer(mapPath, mapCRC);
+		updateMapAvailability();
 		return;
 	}
 
+	const UnsignedInt hostIP = m_currentGame->getIP(0);
 	if (m_currentGame->getSlot(m_currentGame->getLocalSlotNum())->hasMap())
 	{
-		m_saveTransfer->stop();
+		m_lobbyTransfer->confirm(mapCRC, hostIP);
 		return;
 	}
 
-	switch (m_saveTransfer->receive(m_currentGame->getMap(), m_currentGame->getMapCRC(), m_currentGame->getIP(0)))
+	const LobbyTransfer::Event event = m_lobbyTransfer->receive(mapPath, mapCRC, hostIP);
+	if (event == LobbyTransfer::EVENT_NONE)
+		return;
+
+	if (event == LobbyTransfer::EVENT_RECEIVED)
 	{
-	case SaveTransfer::EVENT_STARTED:
-		OnChat(L"SYSTEM", m_localIP, MultiplayerSave::getTransferStartedText(), LANCHAT_SYSTEM);
-		break;
-	case SaveTransfer::EVENT_RECEIVED:
 		TheMapCache->updateCache();
-		m_currentGame->setMapCRC(m_currentGame->getMapCRC()); // force a recheck of if we have the map
+		m_currentGame->setMapCRC(mapCRC); // force a recheck of if we have the map
 		m_currentGame->setMapSize(m_currentGame->getMapSize());
 		RequestHasMap();
-		lanUpdateSlotList();
 		updateGameOptions();
-		OnChat(L"SYSTEM", m_localIP, MultiplayerSave::getTransferFinishedText(), LANCHAT_SYSTEM);
-		break;
-	case SaveTransfer::EVENT_FAILED:
-		OnChat(L"SYSTEM", m_localIP, MultiplayerSave::getTransferFailedText(), LANCHAT_SYSTEM);
-		break;
-	case SaveTransfer::EVENT_NONE:
-		break;
 	}
+	lanUpdateSlotList();
+
+	UnicodeString text = LobbyTransfer::getEventText(event, mapPath);
+	if (event == LobbyTransfer::EVENT_FAILED && !MultiplayerSave::isSavedMatch(*m_currentGame))
+	{
+		UnicodeString mapName;
+		mapName.translate(TheGameState->getMapLeafName(mapPath));
+		text.format(TheGameText->fetch("GUI:LocalPlayerNoMapWillTransfer"), mapName.str());
+	}
+	OnChat(L"SYSTEM", m_localIP, text, LANCHAT_SYSTEM);
+}
+
+Bool LANAPI::isCopyingMap() const
+{
+	return m_lobbyTransfer->isReceiving();
 }
 #endif

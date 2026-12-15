@@ -189,7 +189,7 @@ public:
 
 	int SendGamePacket(void* pBuffer, uint32_t totalDataSize, int64_t userID);
 	void SendACPacket(uint32_t userID, const void* pData, uint32_t dataLen);
-	void SendSaveTransferPacket(int64_t userID, const void* pData, uint32_t dataLen);
+	void SendLobbyTransferPacket(int64_t userID, const void* pData, uint32_t dataLen);
 
 	void StartConnectionSignalling(const char* szMiddlewareID, int64_t remoteUserID, uint16_t preferredPort);
 	void PushIncomingSignal(const std::vector<uint8_t>& signalPayload);

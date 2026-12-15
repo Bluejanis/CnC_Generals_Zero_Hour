@@ -134,7 +134,7 @@ static TransferFileType getTransferFileType(const char* extension)
 	return TransferFileType_Invalid;
 }
 
-static Bool hasValidTransferFileContent(const AsciiString& filePath, const UnsignedByte* data, UnsignedInt dataSize)
+Bool HasValidTransferFileContent(const AsciiString& filePath, const UnsignedByte* data, UnsignedInt dataSize)
 {
 	const char* fileExt = strrchr(filePath.str(), '.');
 	if (fileExt == nullptr)
@@ -854,7 +854,7 @@ void ConnectionManager::processFile(NetFileCommandMsg *msg)
 #endif // COMPRESS_TARGAS
 
 	// TheSuperHackers @security bobtista 12/02/2026 Validate file content in memory before writing to disk
-	if (!hasValidTransferFileContent(realFileName, buf, len))
+	if (!HasValidTransferFileContent(realFileName, buf, len))
 	{
 		LogMapTransfer("Dropped '%s': content check failed (%d bytes)", realFileName.str(), len);
 		DEBUG_LOG(("File '%s' failed content validation. Transfer aborted.", realFileName.str()));

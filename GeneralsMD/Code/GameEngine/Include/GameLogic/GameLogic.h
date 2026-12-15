@@ -152,7 +152,7 @@ public:
 
 	void updateLoadProgress( Int progress );
 	void deleteLoadScreen();
-	void startLoadedNetworkGame();
+	void startContinuedMatch();
 
 	//Kris: Cut setGameLoading() and replaced with setLoadingMap() and setLoadingSave() -- reason: nomenclature
 	//void setGameLoading( Bool loading ) { m_loadingScene = loading; }

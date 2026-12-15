@@ -88,15 +88,7 @@ static void fillSkirmishInfoFromMatch( SkirmishGameInfo &info, GameInfo &match )
 			info.markPlayerAsPreorder(i);
 	}
 
-	// a replay is watched by an observer who owns no slot, so fall back to the first human player
-	Int localSlot = match.getLocalSlotNum();
-	for (Int i = 0; i < MAX_SLOTS && localSlot < 0; ++i)
-	{
-		if (info.getConstSlot(i)->isHuman())
-			localSlot = i;
-	}
-
-	info.setLocalIP(hasSeveralHumanSlots(info) ? getAddressForSavedSlot(localSlot) : 0);
+	info.setLocalIP(hasSeveralHumanSlots(info) ? getAddressForSavedSlot(match.getLocalSlotNum()) : 0);
 	info.setCRCInterval(match.getCRCInterval());
 	info.setMap(match.getMap());
 	info.setMapCRC(match.getMapCRC());
@@ -119,10 +111,6 @@ static void assignLoadedHumanSlots( SkirmishGameInfo &info )
 		if (slot->isHuman())
 			slot->setIP(getAddressForSavedSlot(i));
 	}
-
-	const Int localSlot = TheGlobalData->m_syncTestLocalSlot;
-	if (localSlot >= 0 && localSlot < MAX_SLOTS && info.getConstSlot(localSlot)->isHuman())
-		info.setLocalIP(getAddressForSavedSlot(localSlot));
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -421,7 +409,7 @@ void GameStateMap::xfer( Xfer *xfer )
 		{
 			// save the game mode.
 			Int gameMode = (Int)TheGameLogic->getGameMode();
-			if( TheGameState->isSavingMultiplayerGame() )
+			if( TheGameState->isMultiplayerMatch() )
 				gameMode = GAME_SKIRMISH;
 			xfer->xferInt( &gameMode);
 		}
@@ -436,9 +424,11 @@ void GameStateMap::xfer( Xfer *xfer )
 
 		saveGameInfo->saveGameMapName = TheGameState->portableMapPathToRealMapPath(tmp);
 
-		if (!TheGameState->isInSaveDirectory(saveGameInfo->saveGameMapName))
+		// GeneralsX @bugfix Bluejanis 15/12/2026 The save of another player must not be able to overwrite other files than maps.
+		if (!TheGameState->isInSaveDirectory(saveGameInfo->saveGameMapName) ||
+			!saveGameInfo->saveGameMapName.endsWithNoCase(".map"))
 		{
-			DEBUG_CRASH(("GameState::xfer - The map filename read from the file '%s' is not in the SAVE directory, but should be",
+			DEBUG_CRASH(("GameState::xfer - The map filename read from the file '%s' is not a map in the SAVE directory, but should be",
 												 saveGameInfo->saveGameMapName.str()) );
 			throw SC_INVALID_DATA;
 		}
@@ -523,7 +513,7 @@ void GameStateMap::xfer( Xfer *xfer )
 	TheGameClient->setDrawableIDCounter( highDrawableID );
 
 	// Save the Game Info so the game can be started with the correct players on load
-	if( xfer->getXferMode() == XFER_SAVE && TheGameState->isSavingMultiplayerGame() )
+	if( xfer->getXferMode() == XFER_SAVE && TheGameState->isMultiplayerMatch() )
 	{
 		// leave the match's own game info untouched, the match continues after saving
 		SkirmishGameInfo info;
@@ -542,8 +532,8 @@ void GameStateMap::xfer( Xfer *xfer )
 		xfer->xferSnapshot(TheSkirmishGameInfo);
 		if( xfer->getXferMode() == XFER_LOAD )
 		{
-			if( MultiplayerSave::isLoadingNetworkGame() )
-				MultiplayerSave::continueAsNetworkGame( *TheSkirmishGameInfo );
+			if( MultiplayerSave::isContinuingSavedMatch() )
+				MultiplayerSave::applySavedMatchToLobby( *TheSkirmishGameInfo );
 			else
 				assignLoadedHumanSlots( *TheSkirmishGameInfo );
 		}

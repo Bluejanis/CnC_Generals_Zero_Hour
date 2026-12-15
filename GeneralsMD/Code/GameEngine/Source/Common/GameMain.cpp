@@ -47,16 +47,13 @@ Int GameMain()
 	TheGameEngine = CreateGameEngine();
 	TheGameEngine->init();
 
-	if (SaveGameSyncTest::isNetworkGameRequested())
+	if (SaveGameSyncTest::isRequested())
 	{
-		exitcode = SaveGameSyncTest::runNetworkGame();
+		exitcode = SaveGameSyncTest::run();
 	}
-	else if (!TheGlobalData->m_simulateReplays.empty() || SaveGameSyncTest::isLoadRequested())
+	else if (!TheGlobalData->m_simulateReplays.empty())
 	{
-		if (!TheGlobalData->m_simulateReplays.empty())
-			exitcode = ReplaySimulation::simulateReplays(TheGlobalData->m_simulateReplays, TheGlobalData->m_simulateReplayJobs);
-		if (exitcode == 0 && SaveGameSyncTest::isLoadRequested())
-			exitcode = SaveGameSyncTest::runLoadedSave();
+		exitcode = ReplaySimulation::simulateReplays(TheGlobalData->m_simulateReplays, TheGlobalData->m_simulateReplayJobs);
 	}
 	else
 	{

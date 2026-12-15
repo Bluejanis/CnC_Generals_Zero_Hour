@@ -505,6 +505,9 @@ WindowMsgHandledType WOLMapSelectMenuSystem( GameWindow *window, UnsignedInt msg
 							TheGameSpyInfo->getCurrentStagingRoom()->setMapSize( md->m_filesize );
 						}
 
+						if (md->m_savedMatch && TheNGMPGame)
+							TheNGMPGame->setMap( md->m_fileName ); // The map cache only knows the name in lower case
+
 						newMaxPlayers = md->m_numPlayers;
 						strMapName.translate(md->m_displayName);
 						bOfficialMap = md->m_isOfficial;

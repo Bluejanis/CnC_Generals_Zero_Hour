@@ -424,15 +424,13 @@ public:
 	std::vector<AsciiString> m_simulateReplays; ///< If not empty, simulate this list of replays and exit.
 	Int m_simulateReplayJobs; ///< Maximum number of processes to use for simulation, or SIMULATE_REPLAYS_SEQUENTIAL for sequential simulation
 
-	// GeneralsX @feature Bluejanis 14/12/2026 Headless test of multiplayer saves, see SaveGameSyncTest.h
-	UnsignedInt m_syncTestSaveFrame;	///< Frame of the simulated replay at which to write the save, or 0 for none
-	AsciiString m_syncTestSaveName;		///< Save file to write during the simulated replay
-	AsciiString m_syncTestLoadName;		///< Save file to load and run while printing checksums
-	UnsignedInt m_syncTestFrames;			///< Number of logic frames to run the loaded save or the network game for
-	AsciiString m_syncTestNetPlayers;	///< Players of the network game to play
-	AsciiString m_syncTestLobbyHost;	///< Address of the host if the network game starts from a LAN lobby
-	AsciiString m_syncTestNetMap;			///< Map or save of the network game to play
-	Int m_syncTestLocalSlot;					///< Slot to play as in the loaded save, or -1 for the slot that saved
+	// See SaveGameSyncTest.h
+	AsciiString m_syncTestPlayer;
+	AsciiString m_syncTestHost;
+	AsciiString m_syncTestMap;
+	UnsignedInt m_syncTestFrames;
+	UnsignedInt m_syncTestSaveFrame;
+	AsciiString m_syncTestSaveName;
 
 	Int m_maxParticleCount;						///< maximum number of particles that can exist
 	Int m_maxFieldParticleCount;			///< maximum number of field-type particles that can exist (roughly)

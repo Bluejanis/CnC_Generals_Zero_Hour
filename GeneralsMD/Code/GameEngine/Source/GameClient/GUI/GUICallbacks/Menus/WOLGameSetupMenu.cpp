@@ -32,6 +32,7 @@
 
 #include "Common/GameEngine.h"
 #include "Common/GameState.h"
+#include "Common/LobbyTransfer.h"
 #include "Common/MultiplayerSave.h"
 #include "Common/MultiplayerSettings.h"
 #include "Common/OptionPreferences.h"
@@ -347,7 +348,8 @@ static void savePlayerInfo()
 				pref.setPreferredFaction(slot->getPlayerTemplate());
 				if (TheGameSpyGame->amIHost())
 				{
-					pref.setPreferredMap(TheGameSpyGame->getMap());
+					if (!MultiplayerSave::isSavedMatch(*TheGameSpyGame))
+						pref.setPreferredMap(TheGameSpyGame->getMap());
           pref.setSuperweaponRestricted( TheGameSpyGame->getSuperweaponRestriction() != 0 );
           pref.setStartingCash( TheGameSpyGame->getStartingCash() );
         }
@@ -1008,12 +1010,13 @@ static void StartPressed()
 		}
 
 		// GeneralsX @feature Bluejanis 15/12/2026 The teams of a saved match come from the save.
-		const Bool isSavedMatch = MultiplayerSave::isSaveFile(TheNGMPGame->getMap());
-		const UnicodeString saveProblem = MultiplayerSave::getStartProblem(*TheNGMPGame);
-		if (!saveProblem.isEmpty())
+		const Bool isSavedMatch = MultiplayerSave::isSavedMatch(*TheNGMPGame);
+		const UnicodeString startProblem = isSavedMatch
+			? MultiplayerSave::getStartProblem(*TheNGMPGame) : LobbyTransfer::getStartProblem(*TheNGMPGame);
+		if (!startProblem.isEmpty())
 		{
 			if (TheNGMPGame->amIHost())
-				GadgetListBoxAddEntryText(listboxGameSetupChat, saveProblem, GameSpyColor[GSCOLOR_DEFAULT], -1, -1);
+				GadgetListBoxAddEntryText(listboxGameSetupChat, startProblem, GameSpyColor[GSCOLOR_DEFAULT], -1, -1);
 			return;
 		}
 
@@ -2173,7 +2176,7 @@ void WOLGameSetupMenuUpdate( WindowLayout * layout, void *userData)
 	if (TheNGMPGame && initDone)
 	{
 		UnicodeString message;
-		if (TheNGMPGame->updateSaveTransfer(message))
+		if (TheNGMPGame->updateLobbyTransfer(message))
 		{
 			WOLDisplaySlotList();
 			WOLDisplayGameOptions();
@@ -3440,8 +3443,8 @@ WindowMsgHandledType WOLGameSetupMenuSystem( GameWindow *window, UnsignedInt msg
 					}
 					else
 					{
-						// GeneralsX @feature Bluejanis 15/12/2026 The save must be here before the player can accept.
-						if (TheNGMPGame && MultiplayerSave::isSaveFile(TheNGMPGame->getMap()) && TheNGMPGame->getLocalSlotNum() >= 0 &&
+						// GeneralsX @feature Bluejanis 15/12/2026 The map or save must be here before the player can accept.
+						if (TheNGMPGame && LobbyTransfer::isTransferable(TheNGMPGame->getMap()) && TheNGMPGame->getLocalSlotNum() >= 0 &&
 							!TheNGMPGame->getSlot(TheNGMPGame->getLocalSlotNum())->hasMap())
 							break;
 

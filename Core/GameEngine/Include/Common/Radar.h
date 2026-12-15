@@ -237,6 +237,7 @@ protected:
 														const RGBAColorInt *color1, const RGBAColorInt *color2 );
 
 	void deleteList( RadarObject **list );
+	void reassignObjectsToLists();	///< sort all objects into the lists of the current local player
 	void deleteListResources();			///< delete list radar resources used
 	Bool deleteFromList( Object *obj, RadarObject **list );	///< try to remove object from specific list
 

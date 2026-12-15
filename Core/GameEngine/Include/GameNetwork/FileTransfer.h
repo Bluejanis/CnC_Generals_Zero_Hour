@@ -42,6 +42,9 @@ AsciiString GetSoloINIFromMap( const AsciiString &path );
 AsciiString GetAssetUsageFromMap( const AsciiString &path );
 AsciiString GetReadmeFromMap( const AsciiString &path );
 
+// Checks the size and the type of a file that another machine sent.
+Bool HasValidTransferFileContent(const AsciiString& filePath, const UnsignedByte* data, UnsignedInt dataSize);
+
 // The meat of file (map) transfers
 Bool DoAnyMapTransfers(GameInfo *game);
 

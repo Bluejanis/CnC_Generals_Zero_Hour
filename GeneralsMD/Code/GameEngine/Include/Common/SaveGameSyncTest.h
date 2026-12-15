@@ -18,29 +18,12 @@
 
 #pragma once
 
-// GeneralsX @feature Bluejanis 14/12/2026
-// Headless test of multiplayer saves. In a multiplayer match all machines load the same save file and must then simulate
-// exactly the same match. Write a save while simulating a replay, load it in several processes or on several machines,
-// and compare the printed "SYNC" lines.
+// Headless test of multiplayer matches and their saves. Each process plays one player of a LAN lobby: the host offers the
+// map or save, the others accept as soon as they have it, and all players give orders during the match. The game compares the
+// checksums of the players, and the printed "SYNC" lines must be equal as well.
 class SaveGameSyncTest
 {
 public:
-
-	// Called after each simulated replay frame. Writes the save when its frame is reached.
-	// Returns false if saving failed.
-	static Bool onReplayFrameSimulated();
-
-	static Bool isLoadRequested();
-
-	// Loads the requested save, runs it without any player input and prints checksums.
-	// Returns the exit code of the process.
-	static int runLoadedSave();
-
-	static Bool isNetworkGameRequested();
-
-	// Plays a LAN match against other processes or machines and prints checksums. All players give orders.
-	// The map of the match can also be a multiplayer save. With -syncTestLobby the match starts from a LAN lobby, where the
-	// host offers the map or save and the other players accept as soon as they have it.
-	// Returns the exit code of the process.
-	static int runNetworkGame();
+	static Bool isRequested();
+	static int run();		///< Returns the exit code of the process
 };

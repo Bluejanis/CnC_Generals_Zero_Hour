@@ -29,6 +29,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#include "Common/MultiplayerSave.h"
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/GhostObject.h"
@@ -198,7 +199,12 @@ void GhostObjectManager::xfer( Xfer *xfer )
 	xfer->xferVersion( &version, currentVersion );
 
 	// local player
-	xfer->xferInt( &m_localPlayer );
+	Int localPlayer = m_localPlayer;
+	xfer->xferInt( &localPlayer );
+
+	// GeneralsX @feature Bluejanis 15/12/2026 A saved match is continued by all of its players, not only by the one who saved it.
+	if( !MultiplayerSave::isContinuingSavedMatch() )
+		m_localPlayer = localPlayer;
 }
 
 // ------------------------------------------------------------------------------------------------

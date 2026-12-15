@@ -43,23 +43,22 @@ namespace
 {
 void printChecksum()
 {
-	const Player *localPlayer = ThePlayerList->getLocalPlayer();
-	printf("SYNC frame=%u crc=%08X random=%08X objects=%u\n",
-		TheGameLogic->getFrame(),
-		TheGameLogic->getCRC(CRC_RECALC),
-		GetGameLogicRandomSeedCRC(),
+	printf("SYNC frame=%u crc=%08X objects=%u\n", TheGameLogic->getFrame(), TheGameLogic->getCRC(CRC_RECALC),
 		TheGameLogic->getObjectCount());
-	// The local player differs between machines, so it is not part of the compared line.
-	if (localPlayer)
-		printf("LOCAL player=%d\n", localPlayer->getPlayerIndex());
 	fflush(stdout);
 }
 
-// Skips the LAN lobby: the match is created directly from the command line, in the same way on all machines.
-class SyncTestLan : public LANAPI
+AsciiString getTestMapPath()
+{
+	const AsciiString &name = TheGlobalData->m_syncTestMap;
+	return name.endsWithNoCase(".sav") ? TheGameState->getFilePathInSaveDirectory(name) : name;
+}
+
+// A player of a LAN lobby, without the menus.
+class SyncTestLobby : public LANAPI
 {
 public:
-	SyncTestLan(UnsignedInt localIP, const UnicodeString &localName)
+	SyncTestLobby(UnsignedInt localIP, const UnicodeString &localName)
 	{
 		m_localIP = localIP;
 		m_name = localName;
@@ -67,27 +66,11 @@ public:
 		m_isInLANMenu = FALSE;
 	}
 
-	void setGame(LANGameInfo *game) { m_currentGame = game; }
-
 	virtual void OnPlayerLeave(UnicodeString player) override {}
 	virtual void OnChat(UnicodeString player, UnsignedInt ip, UnicodeString message, ChatType format) override
 	{
 		printf("CHAT %ls\n", message.str());
 	}
-};
-
-AsciiString getTestMapPath()
-{
-	const AsciiString &name = TheGlobalData->m_syncTestNetMap;
-	return name.endsWithNoCase(".sav") ? TheGameState->getFilePathInSaveDirectory(name) : name;
-}
-
-// A player of a LAN lobby, without the menus.
-class SyncTestLobby : public SyncTestLan
-{
-public:
-	SyncTestLobby(UnsignedInt localIP, const UnicodeString &localName) : SyncTestLan(localIP, localName) {}
-
 	virtual void OnGameList(LANGameInfo *gameList) override {}
 	virtual void OnPlayerList(LANPlayer *playerList) override {}
 	virtual void OnHostLeave() override { printf("The host left\n"); }
@@ -104,6 +87,12 @@ public:
 		m_currentGame->setMapCRC(map->m_CRC);
 		m_currentGame->setMapSize(map->m_filesize);
 		m_currentGame->adjustSlotsForMap();
+		if (!map->m_savedMatch)
+		{
+			LANGameSlot computer;
+			computer.setState(SLOT_MED_AI);
+			m_currentGame->setSlot(AI_SLOT, computer);
+		}
 		RequestGameOptions(GenerateGameOptionsString(), TRUE);
 		printf("Hosting \"%ls\"\n", map->m_displayName.str());
 	}
@@ -163,91 +152,11 @@ public:
 	}
 
 private:
+	static constexpr Int AI_SLOT = 2;
+
 	UnicodeString m_lastProblem;
 	UnsignedInt m_lastRequest = 0;
 };
-
-struct TestPlayer
-{
-	UnicodeString name;
-	UnsignedInt ip;
-	Bool isAI;
-};
-
-// Format: "Anna@10.0.0.1,ai,Ben@10.0.0.2"
-std::vector<TestPlayer> parseTestPlayers(AsciiString text)
-{
-	std::vector<TestPlayer> players;
-	AsciiString entry;
-	while (text.nextToken(&entry, ",") && players.size() < MAX_SLOTS)
-	{
-		TestPlayer player;
-		AsciiString name;
-		player.isAI = entry.compareNoCase("ai") == 0;
-		player.ip = 0;
-		if (!player.isAI)
-		{
-			entry.nextToken(&name, "@");
-			player.name.translate(name);
-			player.ip = ResolveIP(entry.str() + 1);
-		}
-		players.push_back(player);
-	}
-	return players;
-}
-
-Bool fillNetworkGame(LANGameInfo &game, const std::vector<TestPlayer> &players)
-{
-	TheMapCache->updateCache();
-	const AsciiString mapPath = getTestMapPath();
-	const MapMetaData *map = TheMapCache->findMap(mapPath);
-	if (map == nullptr)
-	{
-		printf("Cannot find map \"%s\"\n", mapPath.str());
-		return FALSE;
-	}
-	printf("Map \"%ls\"\n", map->m_displayName.str());
-
-	game.enterGame();
-	game.setSeed(12345);
-	game.setMap(map->m_fileName);
-	game.setMapCRC(map->m_CRC);
-	game.setMapSize(map->m_filesize);
-	for (size_t i = 0; i < players.size(); ++i)
-	{
-		LANGameSlot slot;
-		if (players[i].isAI)
-		{
-			slot.setState(SLOT_MED_AI);
-		}
-		else
-		{
-			slot.setState(SLOT_PLAYER, players[i].name);
-			slot.setIP(players[i].ip);
-			slot.setPort(NETWORK_BASE_PORT_NUMBER);
-		}
-		slot.setAccept();
-		slot.setMapAvailability(TRUE);
-		game.setSlot(i, slot);
-	}
-
-	// All players of a real lobby except the host only know the game from this text.
-	const AsciiString options = GameInfoToAsciiString(&game);
-	printf("Options %s\n", options.str());
-	if (!ParseAsciiStringToGameInfo(&game, options))
-	{
-		printf("Cannot parse the game options\n");
-		return FALSE;
-	}
-
-	const UnicodeString problem = MultiplayerSave::getStartProblem(game);
-	if (!problem.isEmpty())
-	{
-		printf("Cannot start: %ls\n", problem.str());
-		return FALSE;
-	}
-	return TRUE;
-}
 
 struct OwnObjects
 {
@@ -313,8 +222,17 @@ void giveOrders()
 		selectObjects(own.movable);
 		TheMessageStream->appendMessage(GameMessage::MSG_DO_MOVETO)->appendLocationArgument(target);
 	}
-	printf("ORDERS frame=%u units=%u money=%u\n", TheGameLogic->getFrame(), static_cast<UnsignedInt>(own.movable.size()),
-		player->getMoney()->countMoney());
+}
+
+// Returns false if saving failed.
+Bool saveAtRequestedFrame()
+{
+	if (TheGlobalData->m_syncTestSaveFrame == 0 || TheGameLogic->getFrame() != TheGlobalData->m_syncTestSaveFrame)
+		return TRUE;
+
+	const SaveResult result = TheGameState->saveGame(TheGlobalData->m_syncTestSaveName, L"Sync test", SAVE_FILE_TYPE_NORMAL);
+	printf("Saved: %s\n", result.saveCode == SC_OK ? "ok" : "FAILED");
+	return result.saveCode == SC_OK;
 }
 
 int playNetworkGame()
@@ -328,7 +246,7 @@ int playNetworkGame()
 	while (endFrame == 0 || TheGameLogic->getFrame() < endFrame)
 	{
 		TheMessageStream->propagateMessages();
-		MultiplayerSave::loadQueuedNetworkGame();
+		MultiplayerSave::update();
 		if (TheNetwork == nullptr)
 		{
 			printf("The network game was stopped\n");
@@ -342,6 +260,8 @@ int playNetworkGame()
 			TheGameLogic->UPDATE();
 			TheGameClient->updateHeadless();
 
+			if (TheNetwork == nullptr)
+				continue;
 			if (TheNetwork->sawCRCMismatch())
 			{
 				printf("MISMATCH frame=%u\n", TheGameLogic->getFrame());
@@ -359,7 +279,7 @@ int playNetworkGame()
 					printChecksum();
 				if (TheGameLogic->getFrame() % ORDER_INTERVAL == 0)
 					giveOrders();
-				if (!SaveGameSyncTest::onReplayFrameSimulated())
+				if (!saveAtRequestedFrame())
 					return 1;
 			}
 		}
@@ -390,95 +310,28 @@ int playNetworkGame()
 }
 } // namespace
 
-Bool SaveGameSyncTest::onReplayFrameSimulated()
+Bool SaveGameSyncTest::isRequested()
 {
-	if (TheGlobalData->m_syncTestSaveFrame == 0 || TheGameLogic->getFrame() != TheGlobalData->m_syncTestSaveFrame)
-		return TRUE;
-
-	const SaveResult result = TheGameState->saveGame(TheGlobalData->m_syncTestSaveName, L"Sync test", SAVE_FILE_TYPE_NORMAL);
-	printf("Saved frame %u to \"%s\": %s\n", TheGameLogic->getFrame(), TheGlobalData->m_syncTestSaveName.str(),
-		result.saveCode == SC_OK ? "ok" : "FAILED");
-	printChecksum();
-	return result.saveCode == SC_OK;
+	return TheGlobalData->m_headless && TheGlobalData->m_syncTestMap.isNotEmpty();
 }
 
-Bool SaveGameSyncTest::isLoadRequested()
-{
-	return TheGlobalData->m_headless && TheGlobalData->m_syncTestLoadName.isNotEmpty();
-}
-
-int SaveGameSyncTest::runLoadedSave()
-{
-	AvailableGameInfo gameInfo;
-	gameInfo.filename = TheGlobalData->m_syncTestLoadName;
-	gameInfo.next = nullptr;
-	gameInfo.prev = nullptr;
-
-	if (!TheGameState->doesSaveGameExist(gameInfo.filename))
-	{
-		printf("Cannot find save \"%s\"\n", gameInfo.filename.str());
-		return 1;
-	}
-
-	if (TheGameLogic->isInGame())
-		TheGameLogic->clearGameData(FALSE);
-
-	TheGameState->getSaveGameInfoFromFile(gameInfo.filename, &gameInfo.saveGameInfo);
-	TheGameLogic->prepareNewGame(GAME_SINGLE_PLAYER, DIFFICULTY_NORMAL, 0);
-	if (TheGameState->loadGame(gameInfo) != SC_OK)
-	{
-		printf("Cannot load save \"%s\"\n", gameInfo.filename.str());
-		return 1;
-	}
-
-	// Replays often have only one human player. Any other player can be the local one here, because that must not matter.
-	if (TheGlobalData->m_syncTestLocalSlot >= 0)
-	{
-		if (Player *player = ThePlayerList->getPlayerFromSlotIndex(TheGlobalData->m_syncTestLocalSlot))
-			ThePlayerList->setLocalPlayer(player);
-	}
-
-	printf("Loaded save \"%s\"\n", gameInfo.filename.str());
-	printChecksum();
-
-	const UnsignedInt checksumInterval = LOGICFRAMES_PER_SECOND;
-	const UnsignedInt endFrame = TheGameLogic->getFrame() + TheGlobalData->m_syncTestFrames;
-	while (TheGameLogic->getFrame() < endFrame)
-	{
-		const UnsignedInt frame = TheGameLogic->getFrame();
-
-		TheGameClient->updateHeadless();
-		TheGameLogic->UPDATE();
-
-		// Nothing handles client messages here, so do not let them pile up.
-		TheMessageStream->reset();
-
-		if (TheGameLogic->getFrame() == frame)
-		{
-			printf("The game stopped at frame %u\n", frame);
-			return 1;
-		}
-		if (TheGameLogic->getFrame() % checksumInterval == 0)
-			printChecksum();
-	}
-	return 0;
-}
-
-Bool SaveGameSyncTest::isNetworkGameRequested()
-{
-	return TheGlobalData->m_headless && TheGlobalData->m_syncTestNetMap.isNotEmpty();
-}
-
-static int runLobbyGame(const TestPlayer &player)
+int SaveGameSyncTest::run()
 {
 	constexpr UnsignedInt LOBBY_TIMEOUT_MS = 180 * 1000;
-	const UnsignedInt hostIP = ResolveIP(TheGlobalData->m_syncTestLobbyHost);
+	const UnsignedInt hostIP = ResolveIP(TheGlobalData->m_syncTestHost);
+
+	AsciiString address = TheGlobalData->m_syncTestPlayer;
+	AsciiString name;
+	address.nextToken(&name, "@");
+	UnicodeString playerName;
+	playerName.translate(name);
+	const UnsignedInt localIP = ResolveIP(address.str() + 1);
 
 	TheMapCache->updateCache();
-	SyncTestLobby *lobby = NEW SyncTestLobby(player.ip, player.name);
+	SyncTestLobby *lobby = NEW SyncTestLobby(localIP, playerName);
 	TheLAN = lobby;
 	lobby->init();
-	if (player.ip == hostIP)
+	if (localIP == hostIP)
 		lobby->RequestGameCreate(UnicodeString::TheEmptyString, TRUE);
 
 	const UnsignedInt startTime = timeGetTime();
@@ -487,7 +340,7 @@ static int runLobbyGame(const TestPlayer &player)
 		lobby->update();
 		if (TheNetwork == nullptr)
 		{
-			if (player.ip == hostIP)
+			if (localIP == hostIP)
 				lobby->updateHost();
 			else
 				lobby->updateGuest(hostIP);
@@ -506,42 +359,6 @@ static int runLobbyGame(const TestPlayer &player)
 	delete TheNetwork;
 	TheNetwork = nullptr;
 	TheGameInfo = nullptr;
-	delete TheLAN;
-	TheLAN = nullptr;
-	return exitCode;
-}
-
-int SaveGameSyncTest::runNetworkGame()
-{
-	const std::vector<TestPlayer> players = parseTestPlayers(TheGlobalData->m_syncTestNetPlayers);
-	if (TheGlobalData->m_syncTestLobbyHost.isNotEmpty() && !players.empty())
-		return runLobbyGame(players[0]);
-
-	const Int localIndex = TheGlobalData->m_syncTestLocalSlot;
-	if (localIndex < 0 || localIndex >= static_cast<Int>(players.size()) || players[localIndex].isAI)
-	{
-		printf("-syncTestSlot must be the position of a human player in -syncTestNet\n");
-		return 1;
-	}
-
-	SyncTestLan *lan = NEW SyncTestLan(players[localIndex].ip, players[localIndex].name);
-	TheLAN = lan;
-	LANGameInfo *game = NEW LANGameInfo;
-	lan->setGame(game);
-
-	int exitCode = 1;
-	if (fillNetworkGame(*game, players))
-	{
-		lan->OnGameStart();
-		exitCode = playNetworkGame();
-	}
-	fflush(stdout);
-
-	delete TheNetwork;
-	TheNetwork = nullptr;
-	TheGameInfo = nullptr;
-	lan->setGame(nullptr);
-	delete game;
 	delete TheLAN;
 	TheLAN = nullptr;
 	return exitCode;

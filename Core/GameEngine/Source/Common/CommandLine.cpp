@@ -787,7 +787,7 @@ Int parseLoadSave(char *args[], int num)
 }
 
 #if RTS_ZEROHOUR
-// GeneralsX @feature Bluejanis 14/12/2026 Headless test of multiplayer saves, see SaveGameSyncTest.h
+// Headless test of multiplayer matches and their saves, see SaveGameSyncTest.h
 Int parseSyncTestSave(char *args[], int num)
 {
 	if (num > 2)
@@ -799,27 +799,14 @@ Int parseSyncTestSave(char *args[], int num)
 	return 1;
 }
 
-Int parseSyncTestLoad(char *args[], int num)
+Int parseSyncTestLobby(char *args[], int num)
 {
-	if (num > 2)
+	if (num > 4)
 	{
-		TheWritableGlobalData->m_syncTestLoadName = args[1];
-		TheWritableGlobalData->m_syncTestFrames = atoi(args[2]);
-		TheWritableGlobalData->m_shellMapOn = FALSE;
-		TheWritableGlobalData->m_playIntro = FALSE;
-		TheWritableGlobalData->m_playSizzle = FALSE;
-		return 3;
-	}
-	return 1;
-}
-
-Int parseSyncTestNet(char *args[], int num)
-{
-	if (num > 3)
-	{
-		TheWritableGlobalData->m_syncTestNetPlayers = args[1];
-		TheWritableGlobalData->m_syncTestNetMap = args[2];
-		TheWritableGlobalData->m_syncTestFrames = atoi(args[3]);
+		TheWritableGlobalData->m_syncTestPlayer = args[1];
+		TheWritableGlobalData->m_syncTestHost = args[2];
+		TheWritableGlobalData->m_syncTestMap = args[3];
+		TheWritableGlobalData->m_syncTestFrames = atoi(args[4]);
 		TheWritableGlobalData->m_shellMapOn = FALSE;
 		TheWritableGlobalData->m_playIntro = FALSE;
 		TheWritableGlobalData->m_playSizzle = FALSE;
@@ -827,28 +814,7 @@ Int parseSyncTestNet(char *args[], int num)
 		// All players of the match can run on one machine.
 		rts::ClientInstance::setMultiInstance(TRUE);
 		rts::ClientInstance::skipPrimaryInstance();
-		return 4;
-	}
-	return 1;
-}
-
-Int parseSyncTestLobby(char *args[], int num)
-{
-	if (num > 4)
-	{
-		TheWritableGlobalData->m_syncTestLobbyHost = args[2];
-		args[2] = args[1];
-		return parseSyncTestNet(args + 1, num - 1) + 1;
-	}
-	return 1;
-}
-
-Int parseSyncTestSlot(char *args[], int num)
-{
-	if (num > 1)
-	{
-		TheWritableGlobalData->m_syncTestLocalSlot = atoi(args[1]);
-		return 2;
+		return 5;
 	}
 	return 1;
 }
@@ -1336,11 +1302,7 @@ static CommandLineParam paramsForStartup[] =
 #if RTS_ZEROHOUR
 	{ "-generalsAssetPath", parseGeneralsAssetPath },
 
-	// GeneralsX @feature Bluejanis 15/12/2026 Test multiplayer saves, only with -headless.
-	// -syncTestNet <players> <map or name.sav> <frames>: play a LAN match, for example with the players "Anna@10.0.0.1,ai,Ben@10.0.0.2".
-	{ "-syncTestNet", parseSyncTestNet },
-
-	// -syncTestLobby <name@ip> <host ip> <map or name.sav> <frames>: host or join a LAN lobby on port 8086 and play its match.
+	// -syncTestLobby <name@ip> <host ip> <map or name.sav> <frames>: host or join a LAN lobby and play its match, only with -headless.
 	{ "-syncTestLobby", parseSyncTestLobby },
 #endif
 };
@@ -1372,13 +1334,8 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-loadsave", parseLoadSave },
 
 #if RTS_ZEROHOUR
-	// GeneralsX @feature Bluejanis 14/12/2026 Test multiplayer saves, only with -headless.
-	// -syncTestSave <frame> <name.sav>: write a save while simulating a -replay or playing with -syncTestNet.
-	// -syncTestLoad <name.sav> <frames>: load a save, run it and print checksums.
-	// -syncTestSlot <slot>: play as this slot (0-7) in the loaded save, or as this player of -syncTestNet.
+	// -syncTestSave <frame> <name.sav>: write a save while playing with -syncTestLobby.
 	{ "-syncTestSave", parseSyncTestSave },
-	{ "-syncTestLoad", parseSyncTestLoad },
-	{ "-syncTestSlot", parseSyncTestSlot },
 #endif
 
 	// TheSuperHackers @feature bobtista 08/08/2026 Play a replay file from the command line.

@@ -51,7 +51,7 @@ static const Int m_lanMaxOptionsLength = MAX_LANAPI_PACKET_SIZE - ( 8 + (g_lanGa
 static const Int g_maxSerialLength = 23; // including the trailing '\0'
 
 struct LANMessage;
-class SaveTransfer;
+class LobbyTransfer;
 
 /**
  * The LANAPI class is used to instantiate a singleton which
@@ -187,7 +187,7 @@ struct LANMessage
 		// GeneralsX @feature Codex 22/11/2026 Older hosts must never allocate a slot for a 60 Hz client.
 		MSG_REQUEST_JOIN_60HZ,
 
-		MSG_SAVE_TRANSFER,			///< A piece of the selected save, or the request for it
+		MSG_LOBBY_TRANSFER,			///< Copies the selected map or save to the other players, see LobbyTransfer
 	} messageType;
 #ifdef RTS_EXPERIMENTAL_60HZ_SIMULATION
 	static constexpr Type localJoinRequest = MSG_REQUEST_JOIN_60HZ;
@@ -288,12 +288,12 @@ struct LANMessage
 		} GameOptions;
 		static_assert(ARRAY_SIZE(GameOptions.options) > m_lanMaxOptionsLength, "GameOptions.options buffer must be larger than m_lanMaxOptionsLength");
 
-		// GeneralsX @feature Bluejanis 15/12/2026 SaveTransfer is sent with SAVE_TRANSFER
+		// LobbyTransfer is sent with LOBBY_TRANSFER
 		struct
 		{
 			UnsignedShort length;
 			UnsignedByte data[m_lanMaxOptionsLength+1-sizeof(UnsignedShort)];
-		} SaveTransfer;
+		} LobbyTransfer;
 
 	};
 #ifdef RTS_EXPERIMENTAL_60HZ_SIMULATION
@@ -385,6 +385,9 @@ public:
 	virtual void SetLocalIP( AsciiString localIP ) override;																		///< For multiple NIC machines
 	virtual Bool AmIHost() override;																											///< Am I hosting a game?
 	virtual UnicodeString GetMyName() override { return m_name; }                 ///< What's my name?
+#if RTS_ZEROHOUR
+	Bool isCopyingMap() const;																														///< Is the map or save being copied from the host?
+#endif
 	virtual LANGameInfo* GetMyGame() override { return m_currentGame; }					      ///< What's my Game?
 	virtual UnsignedInt GetLocalIP() { return m_localIP; }								///< What's my IP?
 	virtual void fillInLANMessage( LANMessage *msg ) override;																	///< Fill in default params
@@ -434,7 +437,7 @@ protected:
 	Bool								m_isActive;			///< is the game currently active?
 
 #if RTS_ZEROHOUR
-	std::unique_ptr<SaveTransfer> m_saveTransfer;	///< Copies the selected save from the host to the other players
+	std::unique_ptr<LobbyTransfer> m_lobbyTransfer;
 #endif
 
 protected:
@@ -463,9 +466,10 @@ protected:
 	void handleGameOptions( LANMessage *msg, UnsignedInt senderIP );
 	void handleInActive( LANMessage *msg, UnsignedInt senderIP );
 #if RTS_ZEROHOUR
-	void handleSaveTransfer( LANMessage *msg, UnsignedInt senderIP );
-	void updateSaveTransfer();
-	void sendSaveTransferMessage( UnsignedInt ip, const UnsignedByte *data, Int length );
+	void handleLobbyTransfer( LANMessage *msg, UnsignedInt senderIP );
+	void updateLobbyTransfer();
+	void updateMapAvailability();
+	void sendLobbyTransferMessage( UnsignedInt ip, const UnsignedByte *data, Int length );
 #endif
 
 };

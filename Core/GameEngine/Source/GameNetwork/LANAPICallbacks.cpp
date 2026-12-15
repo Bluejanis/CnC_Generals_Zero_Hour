@@ -37,6 +37,7 @@
 #include "Common/GlobalData.h"
 #include "Common/MessageStream.h"
 #if RTS_ZEROHOUR
+#include "Common/LobbyTransfer.h"
 #include "Common/MultiplayerSave.h"
 #endif
 #include "Common/MultiplayerSettings.h"
@@ -153,7 +154,7 @@ void LANAPI::OnAccept( UnsignedInt playerIP, Bool status )
 static Bool isSavedMatch(const GameInfo &game)
 {
 #if RTS_ZEROHOUR
-	return MultiplayerSave::isSaveFile(game.getMap());
+	return MultiplayerSave::isSavedMatch(game);
 #else
 	return FALSE;
 #endif
@@ -172,12 +173,7 @@ void LANAPI::OnHasMap( UnsignedInt playerIP, Bool status )
 				break;
 			}
 		}
-		if (i != MAX_SLOTS && isSavedMatch(*m_currentGame))
-		{
-			// The host does not start before everyone has the save, so there is no need to warn him.
-			lanUpdateSlotList();
-		}
-		else if (i != MAX_SLOTS )
+		if (i != MAX_SLOTS )
 		{
 			UnicodeString mapDisplayName;
 			const MapMetaData *mapData = TheMapCache->findMap( m_currentGame->getMap() );
@@ -193,7 +189,12 @@ void LANAPI::OnHasMap( UnsignedInt playerIP, Bool status )
 				mapDisplayName.format(L"%hs", m_currentGame->getMap().str());
 				willTransfer = WouldMapTransfer(m_currentGame->getMap());
 			}
-			if (!status)
+#if RTS_ZEROHOUR
+			const Bool isCopiedInLobby = LobbyTransfer::isTransferable(m_currentGame->getMap());
+#else
+			const Bool isCopiedInLobby = FALSE;
+#endif
+			if (!status && !isCopiedInLobby)
 			{
 				UnicodeString text;
 				if (willTransfer)
@@ -257,7 +258,7 @@ void LANAPI::OnGameStart()
 
 		Bool canLoadSave = TRUE;
 #if RTS_ZEROHOUR
-		// GeneralsX @feature Bluejanis 15/12/2026 The connections are made for the slots of the saved match.
+		// GeneralsX @feature Bluejanis 15/12/2026 The connections are made for the slots of the saved match, so this comes first.
 		if (isSavedMatch(*m_currentGame))
 			canLoadSave = MultiplayerSave::assignSlots(*m_currentGame);
 #endif
@@ -296,7 +297,7 @@ void LANAPI::OnGameStart()
 #if RTS_ZEROHOUR
 		if (isSavedMatch(*m_currentGame))
 		{
-			MultiplayerSave::queueNetworkLoad(mapMeta->m_fileName, GAME_LAN);
+			MultiplayerSave::queueSavedMatch(mapMeta->m_fileName, GAME_LAN);
 			return;
 		}
 #endif
@@ -549,10 +550,6 @@ void LANAPI::OnPlayerJoin( Int slot, UnicodeString playerName )
 	{
 		// Someone New Joined.. lets reset the accepts
 		m_currentGame->resetAccepted();
-
-		// He tells us when he has the save. Until then we must not start.
-		if (isSavedMatch(*m_currentGame))
-			m_currentGame->getSlot(slot)->setMapAvailability(FALSE);
 
 		// Send out the game options
 		RequestGameOptions(GenerateGameOptionsString(), true);

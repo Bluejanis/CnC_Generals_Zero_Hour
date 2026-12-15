@@ -33,7 +33,7 @@ extern void InitRandom( UnsignedInt seed );
 extern UnsignedInt GetGameLogicRandomSeed();   ///< Get the seed (used for replays)
 extern UnsignedInt GetGameLogicRandomSeedCRC();///< Get the seed (used for CRCs)
 
-// GeneralsX @feature Bluejanis 14/12/2026 Expose the logic random state so that a multiplayer save can carry it.
+// The state of the logic random numbers, for multiplayer saves.
 struct GameLogicRandomState
 {
 	UnsignedInt seed[6];

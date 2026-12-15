@@ -136,7 +136,7 @@ private:
 	static const char *const m_mapCacheName;
 
 	MapNameSet m_allowedMaps;
-	std::map<AsciiString, WinTimeStamp> m_singlePlayerSaves;	///< Saves that need no second look until they change
+	std::map<AsciiString, WinTimeStamp> m_ignoredSaves;	///< Not multiplayer saves; checked again only when the file changes
 	Bool m_doCreateStandardMapCacheINI;
 	Bool m_doLoadStandardMapCacheINI;
 	Bool m_doLoadUserMapCacheINI;

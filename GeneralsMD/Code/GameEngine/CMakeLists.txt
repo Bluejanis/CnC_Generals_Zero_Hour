@@ -74,6 +74,9 @@ set(GAMEENGINE_SRC
     Include/Common/Module.h
     Include/Common/ModuleFactory.h
     Include/Common/Money.h
+    Include/Common/LobbyTransfer.h
+    Include/Common/MapFiles.h
+    Include/Common/MultiplayerSave.h
     Include/Common/MultiplayerSettings.h
     Include/Common/NameKeyGenerator.h
 #    Include/Common/ObjectStatusTypes.h
@@ -96,8 +99,6 @@ set(GAMEENGINE_SRC
 #    Include/Common/ReplaySimulation.h
     Include/Common/Registry.h
     Include/Common/ResourceGatheringManager.h
-    Include/Common/MultiplayerSave.h
-    Include/Common/SaveTransfer.h
     Include/Common/SaveGameSyncTest.h
     Include/Common/Science.h
     Include/Common/ScopedMutex.h
@@ -655,8 +656,9 @@ set(GAMEENGINE_SRC
     Source/Common/System/registry.cpp
     Source/Common/System/SaveGame/GameState.cpp
     Source/Common/System/SaveGame/GameStateMap.cpp
+    Source/Common/System/SaveGame/LobbyTransfer.cpp
+    Source/Common/System/SaveGame/MapFiles.cpp
     Source/Common/System/SaveGame/MultiplayerSave.cpp
-    Source/Common/System/SaveGame/SaveTransfer.cpp
     Source/Common/System/SaveGame/SaveGameSyncTest.cpp
 #    Source/Common/System/Snapshot.cpp
     Source/Common/System/StackDump.cpp

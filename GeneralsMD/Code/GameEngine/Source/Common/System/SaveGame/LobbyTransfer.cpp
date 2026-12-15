@@ -18,7 +18,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
-#include "Common/SaveTransfer.h"
+#include "Common/LobbyTransfer.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -28,19 +28,26 @@
 #include "Common/file.h"
 #include "Common/FileSystem.h"
 #include "Common/GameState.h"
+#include "Common/MapFiles.h"
 #include "Common/MultiplayerSave.h"
+#include "GameClient/GameText.h"
+#include "GameClient/MapUtil.h"
 #include "Compression.h"
 
 namespace
 {
 constexpr UnsignedInt MAX_FILE_SIZE = 64 * 1024 * 1024;
-constexpr Int MAX_ATTEMPTS = 3;
+constexpr UnsignedInt MAX_CHUNKS = 0xFFFF;
 constexpr UnsignedInt ACTIVE_AFTER_REQUEST = 1000; // ms
+constexpr UnsignedInt NOTICE_INTERVAL = 2000; // ms. A single message can get lost
 
 enum MessageType CPP_11(: UnsignedByte)
 {
 	MESSAGE_REQUEST,
 	MESSAGE_DATA,
+	MESSAGE_CONFIRM,
+	MESSAGE_REFUSE,
+	MESSAGE_ANNOUNCE,
 };
 
 #pragma pack(push, 1)
@@ -62,6 +69,13 @@ struct DataHeader
 	UnsignedShort chunkIndex;
 	// The bytes of the chunk follow.
 };
+
+struct Notice
+{
+	UnsignedByte type;
+	UnsignedInt crc;
+	UnsignedInt nameCRC;	///< Only for MESSAGE_ANNOUNCE
+};
 #pragma pack(pop)
 
 UnsignedInt getChunkCount(UnsignedInt size, UnsignedInt chunkLength)
@@ -74,6 +88,17 @@ UnsignedInt calculateCRC(const std::vector<UnsignedByte> &data)
 	CRC crc;
 	crc.clear();
 	crc.computeCRC(data.data(), static_cast<Int>(data.size()));
+	return crc.get();
+}
+
+// The same map is in a different folder on each machine.
+UnsignedInt calculateNameCRC(const AsciiString &mapPath)
+{
+	AsciiString name = TheGameState->getMapLeafName(mapPath);
+	name.toLower();
+	CRC crc;
+	crc.clear();
+	crc.computeCRC(name.str(), name.getLength());
 	return crc.get();
 }
 
@@ -108,22 +133,69 @@ Bool writeFile(const AsciiString &path, const std::vector<UnsignedByte> &data)
 }
 } // namespace
 
-SaveTransfer::SaveTransfer(const Limits &limits, const SendFunction &send)
+LobbyTransfer::LobbyTransfer(const Limits &limits, const SendFunction &send)
 	: m_limits(limits)
 	, m_send(send)
-	, m_mode(MODE_NONE)
-	, m_crc(0)
-	, m_host(-1)
-	, m_lastServedTime(0)
-	, m_wasServed(FALSE)
-	, m_failedAttempts(0)
-	, m_receivedChunks(0)
-	, m_originalSize(0)
-	, m_chunkLength(0)
+	, m_announcer(-1)
+	, m_announcedNameCRC(0)
+	, m_announcedCRC(0)
 {
+	start(MODE_NONE, AsciiString::TheEmptyString, 0, -1);
 }
 
-void SaveTransfer::clearData()
+Bool LobbyTransfer::isTransferable(const AsciiString &mapPath)
+{
+	if (MultiplayerSave::isSaveFile(mapPath) || WouldMapTransfer(mapPath))
+		return TRUE;
+	const MapMetaData *map = TheMapCache->findMap(mapPath);
+	return map && !map->m_isOfficial;
+}
+
+UnicodeString LobbyTransfer::getStartProblem(const GameInfo &lobby)
+{
+	if (!isTransferable(lobby.getMap()))
+		return UnicodeString::TheEmptyString;
+
+	UnicodeString names;
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		const GameSlot *slot = lobby.getConstSlot(i);
+		if (!slot->isHuman() || slot->hasMap() || i == lobby.getLocalSlotNum())
+			continue;
+		if (!names.isEmpty())
+			names.concat(L", ");
+		names.concat(slot->getName());
+	}
+	if (names.isEmpty())
+		return UnicodeString::TheEmptyString;
+
+	return TheGameText->FETCH_OR_SUBSTITUTE_FORMAT("GUI:LobbyTransferNotFinished",
+		L"The map or save is still being copied to: %ls", names.str());
+}
+
+UnicodeString LobbyTransfer::getEventText(Event event, const AsciiString &mapPath)
+{
+	const Bool isSave = MultiplayerSave::isSaveFile(mapPath);
+	switch (event)
+	{
+	case EVENT_STARTED:
+		return isSave
+			? TheGameText->FETCH_OR_SUBSTITUTE("GUI:SaveTransferStarted", L"Copying the saved match from the host...")
+			: TheGameText->FETCH_OR_SUBSTITUTE("GUI:MapTransferStarted", L"Copying the map from the host...");
+	case EVENT_RECEIVED:
+		return isSave
+			? TheGameText->FETCH_OR_SUBSTITUTE("GUI:SaveTransferFinished", L"The saved match is ready.")
+			: TheGameText->FETCH_OR_SUBSTITUTE("GUI:MapTransferFinished", L"The map is ready.");
+	case EVENT_FAILED:
+		return isSave
+			? TheGameText->FETCH_OR_SUBSTITUTE("GUI:SaveTransferFailed", L"The saved match could not be copied from the host.")
+			: TheGameText->FETCH_OR_SUBSTITUTE("GUI:MapTransferFailed", L"The map could not be copied from the host.");
+	default:
+		return UnicodeString::TheEmptyString;
+	}
+}
+
+void LobbyTransfer::clearData()
 {
 	m_compressedData.clear();
 	m_chunks.clear();
@@ -133,82 +205,167 @@ void SaveTransfer::clearData()
 	m_chunkLength = 0;
 }
 
-void SaveTransfer::start(Mode mode, const AsciiString &filePath, UnsignedInt crc)
+void LobbyTransfer::start(Mode mode, const AsciiString &filePath, UnsignedInt crc, PeerID host)
 {
+	const UnsignedInt now = timeGetTime();
 	clearData();
 	m_mode = mode;
 	m_filePath = filePath;
 	m_crc = crc;
+	m_host = host;
+	m_hasFile.clear();
+	m_lastAnnounceTime = now - NOTICE_INTERVAL;
+	m_lastServedTime = now;
 	m_wasServed = FALSE;
-	m_failedAttempts = 0;
+	m_isRefused = FALSE;
+	m_isUnavailable = FALSE;
+	m_hasTimedOut = FALSE;
+	m_lastProgressTime = now;
+	m_lastConfirmTime = now - NOTICE_INTERVAL;
 }
 
-void SaveTransfer::stop()
+void LobbyTransfer::stop()
 {
+	m_announcedCRC = 0;
 	if (m_mode != MODE_NONE)
-		start(MODE_NONE, AsciiString::TheEmptyString, 0);
+		start(MODE_NONE, AsciiString::TheEmptyString, 0, -1);
 }
 
-void SaveTransfer::offer(const AsciiString &filePath, UnsignedInt crc)
+void LobbyTransfer::offer(const AsciiString &filePath, UnsignedInt crc)
 {
 	if (m_mode != MODE_OFFER || m_crc != crc || m_filePath.compare(filePath) != 0)
-		start(MODE_OFFER, filePath, crc);
+		start(MODE_OFFER, filePath, crc, -1);
 }
 
-SaveTransfer::Event SaveTransfer::receive(const AsciiString &targetPath, UnsignedInt crc, PeerID host)
+LobbyTransfer::Event LobbyTransfer::receive(const AsciiString &targetPath, UnsignedInt crc, PeerID host)
 {
 	if (m_mode != MODE_RECEIVE || m_crc != crc || m_host != host || m_filePath.compare(targetPath) != 0)
 	{
-		start(MODE_RECEIVE, targetPath, crc);
-		m_host = host;
+		start(MODE_RECEIVE, targetPath, crc, host);
 		requestMissingChunks();
 		return EVENT_STARTED;
 	}
 
-	if (m_failedAttempts >= MAX_ATTEMPTS)
+	if (m_isUnavailable)
 		return EVENT_NONE;
 
-	if (!isComplete())
+	if (m_isRefused || (isComplete() && !storeReceivedFile()))
 	{
-		requestMissingChunks();
-		return EVENT_NONE;
+		clearData();
+		m_isUnavailable = TRUE;
+		return EVENT_FAILED;
 	}
-
-	if (storeReceivedFile())
+	if (isComplete())
 	{
-		stop();
+		start(MODE_NONE, AsciiString::TheEmptyString, 0, -1);
 		return EVENT_RECEIVED;
 	}
 
-	clearData();
-	++m_failedAttempts;
-	return m_failedAttempts >= MAX_ATTEMPTS ? EVENT_FAILED : EVENT_NONE;
+	requestMissingChunks();
+
+	const Bool hadTimedOut = m_hasTimedOut;
+	m_hasTimedOut = timeGetTime() - m_lastProgressTime >= m_limits.timeout;
+	if (m_hasTimedOut == hadTimedOut)
+		return EVENT_NONE;
+	return m_hasTimedOut ? EVENT_FAILED : EVENT_STARTED;
 }
 
-Bool SaveTransfer::isActive() const
+void LobbyTransfer::confirm(UnsignedInt crc, PeerID host)
 {
-	if (m_mode == MODE_RECEIVE)
-		return m_failedAttempts < MAX_ATTEMPTS;
-	return m_mode == MODE_OFFER && m_wasServed && timeGetTime() - m_lastServedTime < ACTIVE_AFTER_REQUEST;
+	if (m_mode != MODE_CONFIRM || m_crc != crc || m_host != host)
+		start(MODE_CONFIRM, AsciiString::TheEmptyString, crc, host);
+
+	const UnsignedInt now = timeGetTime();
+	if (now - m_lastConfirmTime < NOTICE_INTERVAL)
+		return;
+	m_lastConfirmTime = now;
+	sendNotice(m_host, MESSAGE_CONFIRM);
 }
 
-Int SaveTransfer::getProgressPercent() const
+void LobbyTransfer::announce(const std::vector<PeerID> &peers)
 {
-	return m_chunks.empty() ? 0 : static_cast<Int>(m_receivedChunks * 100 / m_chunks.size());
+	const UnsignedInt now = timeGetTime();
+	if (m_mode != MODE_OFFER || now - m_lastAnnounceTime < NOTICE_INTERVAL)
+		return;
+	m_lastAnnounceTime = now;
+	for (PeerID peer : peers)
+		sendNotice(peer, MESSAGE_ANNOUNCE, calculateNameCRC(m_filePath));
 }
 
-void SaveTransfer::handleMessage(PeerID peer, const UnsignedByte *data, Int length)
+UnsignedInt LobbyTransfer::getAnnouncedCRC(const AsciiString &mapPath, PeerID host) const
+{
+	return m_announcer == host && m_announcedNameCRC == calculateNameCRC(mapPath) ? m_announcedCRC : 0;
+}
+
+Bool LobbyTransfer::hasConfirmed(PeerID peer) const
+{
+	const std::map<PeerID, Bool>::const_iterator it = m_hasFile.find(peer);
+	return it != m_hasFile.end() && it->second;
+}
+
+Bool LobbyTransfer::isMissingFile(PeerID peer) const
+{
+	const std::map<PeerID, Bool>::const_iterator it = m_hasFile.find(peer);
+	return it != m_hasFile.end() && !it->second;
+}
+
+Bool LobbyTransfer::isReceiving() const
+{
+	return m_mode == MODE_RECEIVE && !m_isUnavailable && !m_hasTimedOut;
+}
+
+Bool LobbyTransfer::isActive() const
+{
+	return isReceiving() || (m_mode == MODE_OFFER && m_wasServed && timeGetTime() - m_lastServedTime < ACTIVE_AFTER_REQUEST);
+}
+
+void LobbyTransfer::sendNotice(PeerID peer, UnsignedByte type, UnsignedInt nameCRC)
+{
+	Notice notice;
+	notice.type = type;
+	notice.crc = m_crc;
+	notice.nameCRC = nameCRC;
+	m_send(peer, reinterpret_cast<const UnsignedByte *>(&notice), sizeof(notice));
+}
+
+void LobbyTransfer::handleMessage(PeerID peer, const UnsignedByte *data, Int length)
 {
 	if (length < 1)
 		return;
 
 	if (data[0] == MESSAGE_REQUEST && m_mode == MODE_OFFER)
+	{
 		handleRequest(peer, data, length);
-	else if (data[0] == MESSAGE_DATA && m_mode == MODE_RECEIVE && peer == m_host)
+		return;
+	}
+	if (data[0] == MESSAGE_DATA && m_mode == MODE_RECEIVE && peer == m_host)
+	{
 		handleData(data, length);
+		return;
+	}
+
+	Notice notice;
+	if (length != sizeof(notice))
+		return;
+	memcpy(&notice, data, sizeof(notice));
+
+	if (notice.type == MESSAGE_ANNOUNCE)
+	{
+		m_announcer = peer;
+		m_announcedNameCRC = notice.nameCRC;
+		m_announcedCRC = notice.crc;
+	}
+	else if (notice.type == MESSAGE_CONFIRM && m_mode == MODE_OFFER && notice.crc == m_crc)
+	{
+		m_hasFile[peer] = TRUE;
+	}
+	else if (notice.type == MESSAGE_REFUSE && m_mode == MODE_RECEIVE && peer == m_host && notice.crc == m_crc)
+	{
+		m_isRefused = TRUE;
+	}
 }
 
-Bool SaveTransfer::loadOfferedFile()
+Bool LobbyTransfer::loadOfferedFile()
 {
 	if (!m_compressedData.empty())
 		return TRUE;
@@ -216,6 +373,8 @@ Bool SaveTransfer::loadOfferedFile()
 	std::vector<UnsignedByte> original;
 	if (!readFile(m_filePath, original) || calculateCRC(original) != m_crc)
 		return FALSE;
+	if (!MultiplayerSave::isSaveFile(m_filePath))
+		original = MapFiles::pack(m_filePath, MapFiles::ALL);
 
 	const Int originalSize = static_cast<Int>(original.size());
 	m_compressedData.resize(CompressionManager::getMaxCompressedSize(originalSize, COMPRESSION_ZLIB5));
@@ -225,10 +384,12 @@ Bool SaveTransfer::loadOfferedFile()
 
 	m_originalSize = originalSize;
 	m_chunkLength = std::min<Int>(m_limits.maxMessageLength - sizeof(DataHeader), 0xFFFF);
-	return compressedSize > 0;
+	if (compressedSize <= 0 || getChunkCount(compressedSize, m_chunkLength) > MAX_CHUNKS)
+		m_compressedData.clear();
+	return !m_compressedData.empty();
 }
 
-void SaveTransfer::handleRequest(PeerID peer, const UnsignedByte *data, Int length)
+void LobbyTransfer::handleRequest(PeerID peer, const UnsignedByte *data, Int length)
 {
 	RequestHeader header;
 	if (length < static_cast<Int>(sizeof(header)))
@@ -236,8 +397,15 @@ void SaveTransfer::handleRequest(PeerID peer, const UnsignedByte *data, Int leng
 	memcpy(&header, data, sizeof(header));
 
 	const Int expectedLength = sizeof(header) + header.chunkCount * sizeof(UnsignedShort);
-	if (header.crc != m_crc || header.chunkCount > m_limits.maxRequestedChunks || length < expectedLength || !loadOfferedFile())
+	if (header.crc != m_crc || header.chunkCount > m_limits.maxRequestedChunks || length < expectedLength)
 		return;
+
+	m_hasFile[peer] = FALSE;
+	if (!loadOfferedFile())
+	{
+		sendNotice(peer, MESSAGE_REFUSE);
+		return;
+	}
 
 	m_wasServed = TRUE;
 	m_lastServedTime = timeGetTime();
@@ -250,7 +418,7 @@ void SaveTransfer::handleRequest(PeerID peer, const UnsignedByte *data, Int leng
 	}
 }
 
-void SaveTransfer::sendChunk(PeerID peer, Int index)
+void LobbyTransfer::sendChunk(PeerID peer, Int index)
 {
 	const size_t offset = static_cast<size_t>(index) * m_chunkLength;
 	if (offset >= m_compressedData.size())
@@ -271,7 +439,7 @@ void SaveTransfer::sendChunk(PeerID peer, Int index)
 	m_send(peer, message.data(), static_cast<Int>(message.size()));
 }
 
-void SaveTransfer::requestMissingChunks()
+void LobbyTransfer::requestMissingChunks()
 {
 	const UnsignedInt now = timeGetTime();
 	std::vector<UnsignedShort> indices;
@@ -311,7 +479,7 @@ void SaveTransfer::requestMissingChunks()
 	m_send(m_host, message.data(), static_cast<Int>(message.size()));
 }
 
-void SaveTransfer::handleData(const UnsignedByte *data, Int length)
+void LobbyTransfer::handleData(const UnsignedByte *data, Int length)
 {
 	DataHeader header;
 	if (length <= static_cast<Int>(sizeof(header)))
@@ -325,7 +493,7 @@ void SaveTransfer::handleData(const UnsignedByte *data, Int length)
 	if (m_chunks.empty())
 	{
 		const UnsignedInt chunkCount = getChunkCount(header.compressedSize, header.chunkLength);
-		if (chunkCount > 0xFFFF)
+		if (chunkCount > MAX_CHUNKS)
 			return;
 
 		m_compressedData.resize(header.compressedSize);
@@ -350,16 +518,17 @@ void SaveTransfer::handleData(const UnsignedByte *data, Int length)
 	memcpy(m_compressedData.data() + offset, data + sizeof(header), chunkLength);
 	m_chunks[header.chunkIndex].isReceived = TRUE;
 	++m_receivedChunks;
+	m_lastProgressTime = timeGetTime();
 }
 
-Bool SaveTransfer::isComplete() const
+Bool LobbyTransfer::isComplete() const
 {
 	return !m_chunks.empty() && m_receivedChunks == static_cast<Int>(m_chunks.size());
 }
 
-Bool SaveTransfer::storeReceivedFile() const
+Bool LobbyTransfer::storeReceivedFile()
 {
-	std::vector<UnsignedByte> compressed = m_compressedData;
+	std::vector<UnsignedByte> &compressed = m_compressedData;
 	const Int compressedSize = static_cast<Int>(compressed.size());
 
 	// The other compression formats are not safe for data from other machines.
@@ -370,16 +539,26 @@ Bool SaveTransfer::storeReceivedFile() const
 	std::vector<UnsignedByte> original(m_originalSize);
 	const Int originalSize = CompressionManager::decompressData(
 		compressed.data(), compressedSize, original.data(), static_cast<Int>(original.size()));
-	if (originalSize != static_cast<Int>(m_originalSize) || calculateCRC(original) != m_crc)
+	if (originalSize != static_cast<Int>(m_originalSize))
 		return FALSE;
 
-	CreateDirectory(TheGameState->getSaveDirectory().str(), nullptr);
+	if (!MultiplayerSave::isSaveFile(m_filePath))
+	{
+		// The map cache does not notice that a map changed if the size of the file is the same.
+		AsciiString cacheKey = FileSystem::normalizePathSeparators(m_filePath);
+		cacheKey.toLower();
+		TheMapCache->erase(cacheKey);
 
-	// The file only gets its real name when it is usable.
-	AsciiString temporaryPath = m_filePath;
-	temporaryPath.concat(".part");
+		std::vector<UnsignedByte> map;
+		return MapFiles::unpack(original, m_filePath, MapFiles::ALL) && readFile(m_filePath, map) && calculateCRC(map) == m_crc;
+	}
+
+	TheFileSystem->createDirectory(TheGameState->getSaveDirectory());
+
 	MultiplayerSaveInfo info;
-	const Bool isUsable = writeFile(temporaryPath, original) && MultiplayerSave::readInfo(temporaryPath, info);
-	remove(temporaryPath.str());
-	return isUsable && writeFile(m_filePath, original);
+	const Bool isUsable = calculateCRC(original) == m_crc && writeFile(m_filePath, original) &&
+		TheGameState->getMultiplayerSaveInfoFromFile(m_filePath, info);
+	if (!isUsable)
+		TheFileSystem->removeFile(m_filePath);
+	return isUsable;
 }

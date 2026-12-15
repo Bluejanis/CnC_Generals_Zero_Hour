@@ -1270,7 +1270,7 @@ void GameLogic::finishOnlineLoading()
 // ------------------------------------------------------------------------------------------------
 // GeneralsX @feature Bluejanis 15/12/2026 Starts a network game after its save was loaded completely.
 // ------------------------------------------------------------------------------------------------
-void GameLogic::startLoadedNetworkGame()
+void GameLogic::startContinuedMatch()
 {
 	TheNetwork->setStartFrame(m_frame);
 
@@ -1309,8 +1309,8 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 	#endif
 
 	// GeneralsX @feature Bluejanis 15/12/2026 The objects of a save are loaded after this function, so a network game
-	// waits for the other players later, in startLoadedNetworkGame().
-	const Bool isLoadingNetworkGame = loadingSaveGame && MultiplayerSave::isLoadingNetworkGame();
+	// waits for the other players later, in startContinuedMatch().
+	const Bool isContinuingSavedMatch = loadingSaveGame && MultiplayerSave::isContinuingSavedMatch();
 
 	// reset the frame counter
 	m_frame = 0;
@@ -1565,7 +1565,7 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 			GameSlot *slot = TheGameInfo->getSlot(i);
 
 			// GeneralsX @feature Bluejanis 15/12/2026 Nobody loads for human players that left before the match was saved.
-			const Bool hasLeftSavedMatch = isLoadingNetworkGame && slot && slot->lastFrameInGame() != 0;
+			const Bool hasLeftSavedMatch = isContinuingSavedMatch && slot && slot->lastFrameInGame() != 0;
 			if (!slot || !slot->isHuman() || hasLeftSavedMatch)
 			{
 				m_progressComplete[i] = TRUE;
@@ -2464,7 +2464,7 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 
 	updateLoadProgress(LOAD_PROGRESS_END);
 
-	if (!isLoadingNetworkGame)
+	if (!isContinuingSavedMatch)
 		waitForOtherPlayers();
 
 	// if we're in a load game, don't fade yet
@@ -2485,7 +2485,7 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 		}
 	}
 
-	if(m_loadScreen && !isLoadingNetworkGame)
+	if(m_loadScreen && !isContinuingSavedMatch)
 	{
 		TheMouse->setVisibility(TRUE);
 
@@ -2616,7 +2616,7 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 	// Turn off the UI
 	HideControlBar();
 #endif
-	if (!isLoadingNetworkGame)
+	if (!isContinuingSavedMatch)
 		TheWritableGlobalData->m_loadScreenRender = FALSE;	///< mark to resume rendering as normal
 
 #if defined(SAGE_USE_GAMESPY)
@@ -2720,16 +2720,13 @@ void GameLogic::loadMapINI( AsciiString mapName )
 
 	//
 	// if map name begins with a "SAVE_DIRECTORY\", then the map refers to a map
-	// that has been extracted from a save game file ... in that case we need to get
-	// the pristine map name string in order to manipulate and load the right map.ini
-	// for that map from it's original location
+	// that has been extracted from a save game file ... in that case we need to
+	// load the right map.ini for that map from another location
 	//
-	const char* pristineMapName = TheGameState->isInSaveDirectory(mapName.str())
-		? TheGameState->getSaveGameInfo()->pristineMapName.str()
-		: mapName.str();
+	const AsciiString mapPath = TheGameState->getMapPathOfMapFiles(mapName);
 
 	char filename[_MAX_PATH];
-	strlcpy(filename, pristineMapName, ARRAY_SIZE(filename));
+	strlcpy(filename, mapPath.str(), ARRAY_SIZE(filename));
 
 	// sanity
 	int length = strlen(filename);
