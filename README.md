@@ -5,20 +5,24 @@
 <h1 align="center">GeneralsX</h1>
 
 <p align="center">
-  <strong>Play Command & Conquer: Generals & Zero Hour on macOS, Linux, and Windows (with native cross-platform online multiplayer), plus Zero Hour single-player in your browser.</strong>
+  <strong>Play Command & Conquer: Generals – Zero Hour on Windows and macOS, together in cross-platform multiplayer.</strong>
 </p>
 
 <p align="center">
   <a href="https://github.com/Bluejanis/GeneralsX/releases/latest"><img src="https://img.shields.io/github/v/release/Bluejanis/GeneralsX?display_name=tag&style=flat&label=Release" alt="GitHub Release"></a>
   <a href="https://github.com/fbraz3/GeneralsX/wiki"><img src="https://img.shields.io/badge/Wiki-Documentation-blue.svg" alt="Project Wiki"></a>
-  <a href="https://github.com/fbraz3/GeneralsX/actions/workflows/ci.yml"><img src="https://github.com/fbraz3/GeneralsX/actions/workflows/ci.yml/badge.svg?branch=main" alt="GeneralsX CI"></a>
-  <a href="https://deepwiki.com/fbraz3/GeneralsGameCode"><img src="assets/badges/ask_deepwiki.svg" alt="Ask DeepWiki"></a>
-  
 </p>
 
 ---
 
-**GeneralsX** lets you run **Command & Conquer: Generals** and **Zero Hour** natively on **macOS, Linux, and Windows**. Built on a modern open-source engine stack, it brings back smooth gameplay, seamless cross-platform online multiplayer, and full compatibility with original campaigns, mods, and replays on modern computers.
+**GeneralsX** lets you run **Command & Conquer: Generals** and **Zero Hour** natively on **Windows and macOS**, and on Linux when you build it yourself. Built on a modern open-source engine stack, it brings back smooth gameplay, seamless cross-platform online multiplayer, and full compatibility with original campaigns, mods, and replays on modern computers.
+
+## ⭐ Added in This Version
+
+- 💾 **Multiplayer savegames**: Save a match in the quit menu and continue it later with **Load Game** in the lobby. Players who don't have the save get a copy from the host (in online lobbies only if the lobby has a password).
+- 🗺️ **Custom maps are copied in the lobby**: Players who don't have the host's map get it before the match starts.
+- 🔌 **Lost connections don't end the match**: The match is saved automatically. In LAN lobbies, the host's lobby then reopens with this save and the other players join again by themselves.
+- ⌨️ **Grid hotkeys and custom key bindings**: Commands follow their position on the keyboard, and the buttons show the keys of your keyboard layout.
 
 ## ✨ Highlights
 
@@ -28,16 +32,11 @@
 - 🔊 **Updated Audio & Video**: Crystal-clear cross-platform audio powered by **MiniAudio** and full video cinematics support via FFmpeg.
 - 🎯 **100% Retail Compatibility**: Full support for original singleplayer campaigns, Skirmish vs AI, replays, and community mods.
 - 📦 **Generals & Zero Hour**: Play both the base game and the expansion from a unified, modern codebase.
-- 🌍 **Play in Your Browser**: Play **Command & Conquer: Generals Zero Hour** single-player (campaigns and Skirmish vs AI) directly in a WebGPU-capable browser at **[play.generalsx.org](https://play.generalsx.org/)** (WebAssembly + WebGPU) — no desktop installer required.
+- 🌍 **Browser version by fbraz3**: Zero Hour single-player at **[play.generalsx.org](https://play.generalsx.org/)**, without the additions above.
 
 ---
 
 ## 🚀 Getting Started
-
-### 🌍 Play in Your Browser (Zero Hour — Single-Player)
-No desktop installer needed — you can play **Command & Conquer: Generals Zero Hour** single-player (campaigns and Skirmish vs AI) directly in your browser via WebAssembly + WebGPU:
-
-* 🎮 **[Play Zero Hour at play.generalsx.org](https://play.generalsx.org/)** – Instant browser play (requires your own original game data files; multiplayer is currently desktop-only)
 
 ### Download & Play
 Ready-to-run Zero Hour releases of this fork are available for Windows (x64) and macOS (Apple Silicon):
@@ -112,9 +111,8 @@ GeneralsX stands on the shoulders of the RTS community and open-source pioneers:
 
 ---
 
-## 💖 Support & Contributing
+## 💖 Contributing
 
-- **[Sponsor on GitHub](https://github.com/sponsors/fbraz3)** – Help fund test hardware, server infrastructure, CI/CD pipelines, and active development.
 - **[Contributing Guide](CONTRIBUTING.md)** – Contributions are welcome! Check our issues and pull request guidelines before opening a PR.
 
 ---
