@@ -329,10 +329,10 @@ UnicodeString Version::getUnicodeProductTitle() const
 UnicodeString Version::getUnicodeProductVersion() const
 {
 	// GeneralsX @tweak Bluejanis 15/12/2026 Release version instead of the commit count
-	if (GitTag[0] != '\0')
+	if (GitReleaseVersion[0] != '\0')
 	{
 		UnicodeString version;
-		version.translate(GitTag);
+		version.translate(GitReleaseVersion);
 		return version;
 	}
 	return getUnicodeGitVersion();
