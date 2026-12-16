@@ -2299,7 +2299,9 @@ void AIPlayer::buildBySupplies(Int minimumCash, const AsciiString& thingName)
 			// try to fix.
 			Real posOffset;
 			// Wiggle it a little :)
-			for (posOffset = 0; posOffset<2*SUPPLY_CENTER_CLOSE_DIST; posOffset += 2*PATHFIND_CELL_SIZE_F) {
+			const Bool isSupplyCenter = !TheGameLogic->isInSinglePlayerGame() && tTemplate->isKindOf(KINDOF_CASH_GENERATOR);
+			const Real maxPosOffset = (isSupplyCenter ? 3 : 2)*SUPPLY_CENTER_CLOSE_DIST;
+			for (posOffset = 0; posOffset<maxPosOffset; posOffset += 2*PATHFIND_CELL_SIZE_F) {
 				Real offset = posOffset/2;
 				Real xPos, yPos;
 				yPos = location.y-offset;
@@ -2348,6 +2350,12 @@ void AIPlayer::buildBySupplies(Int minimumCash, const AsciiString& thingName)
 						DEBUG_LOG(("buildBySupplies -- Fail at (%.2f,%.2f)", newPos.x, newPos.y));
 				}
 				if (valid) break;
+			}
+			// GeneralsX @bugfix Bluejanis 16/12/2026 In a full base, the AI planned the supply center on top of the
+			// supplies. It could never be built there, and the AI did not build anything else while it waited.
+			if (!valid && isSupplyCenter) {
+				TheTerrainVisual->removeAllBibs();
+				return;
 			}
 		}
 		if (valid)
@@ -2617,7 +2625,7 @@ Object *AIPlayer::findSupplyCenter(Int minimumCash)
 					// We already have a supply center.
 					continue;
 				}
-				if (isSupplySourceOfAlly(obj))
+				if (isSupplySourceOfAlly(obj) || isCloserToEnemy(obj->getPosition()))
 					continue;
 
 				Real dx, dy;
@@ -4445,6 +4453,116 @@ Bool AIPlayer::isSupplySourceOfAlly( const Object *supplySource ) const
 	return FALSE;
 }
 
+static Bool maverickKnowsAbout( const Object *obj, Int observerNdx );
+
+// GeneralsX @bugfix Bluejanis 16/12/2026 The AI wasted money on supply centers next to enemy bases, when no known weapon reached them.
+Bool AIPlayer::isCloserToEnemy( const Coord3D *pos ) const
+{
+	if( TheGameLogic->isInSinglePlayerGame() || !m_baseCenterSet )
+		return FALSE;
+
+	Real teamDistSqr = sqr( pos->x - m_baseCenter.x ) + sqr( pos->y - m_baseCenter.y );
+	Real enemyDistSqr = FLT_MAX;
+	for( const Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject() )
+	{
+		// Captured tech buildings and mines do not make a place safe.
+		if( !obj->isKindOf( KINDOF_STRUCTURE ) || obj->isKindOf( KINDOF_TECH_BUILDING ) || obj->isKindOf( KINDOF_MINE ) || obj->isEffectivelyDead() )
+			continue;
+
+		const Relationship relation = m_player->getRelationship( obj->getTeam() );
+		const Real distSqr = sqr( pos->x - obj->getPosition()->x ) + sqr( pos->y - obj->getPosition()->y );
+		if( obj->getControllingPlayer() == m_player || relation == ALLIES )
+			teamDistSqr = min( teamDistSqr, distSqr );
+		else if( relation == ENEMIES && (!isMaverickAI() || maverickKnowsAbout( obj, m_player->getPlayerIndex() )) )
+			enemyDistSqr = min( enemyDistSqr, distSqr );
+	}
+
+	// Everyone knows where the bases are, even when nobody has seen them yet.
+	for( Int i = 0; i < ThePlayerList->getPlayerCount(); ++i )
+	{
+		Player *player = ThePlayerList->getNthPlayer( i );
+		Coord3D start;
+		if( player->isPlayerActive() && m_player->getRelationship( player->getDefaultTeam() ) == ENEMIES &&
+				maverickStartPositionLoc( player->getMpStartIndex(), &start ) && canRebuildBase( player ) )
+			enemyDistSqr = min( enemyDistSqr, sqr( pos->x - start.x ) + sqr( pos->y - start.y ) );
+	}
+
+	// The same 60/40 ratio as in findSupplyCenter: supplies in the middle stay available.
+	return teamDistSqr * 0.4f > enemyDistSqr * 0.6f;
+}
+
+static Bool hasSuppliesNearby( const Object *supplyCenter )
+{
+	static const NameKeyType key_warehouseUpdate = NAMEKEY( "SupplyWarehouseDockUpdate" );
+	const Coord3D *pos = supplyCenter->getPosition();
+	for( Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject() )
+	{
+		if( !obj->isKindOf( KINDOF_STRUCTURE ) || !obj->isKindOf( KINDOF_SUPPLY_SOURCE ) )
+			continue;
+		const SupplyWarehouseDockUpdate *warehouse = (const SupplyWarehouseDockUpdate *)obj->findUpdateModule( key_warehouseUpdate );
+		const Real radius = SUPPLY_CENTER_CLOSE_DIST + obj->getGeometryInfo().getBoundingCircleRadius();
+		if( warehouse && warehouse->getBoxesStored() > 0 &&
+				sqr( pos->x - obj->getPosition()->x ) + sqr( pos->y - obj->getPosition()->y ) <= sqr( radius + supplyCenter->getGeometryInfo().getBoundingCircleRadius() ) )
+			return TRUE;
+	}
+	return FALSE;
+}
+
+static void findCenterWithSupplies( Object *obj, void *userData )
+{
+	static const NameKeyType key_centerUpdate = NAMEKEY( "SupplyCenterDockUpdate" );
+	Bool *isFound = (Bool *)userData;
+	if( !*isFound && !obj->isEffectivelyDead() && obj->isKindOf( KINDOF_CASH_GENERATOR ) && obj->findUpdateModule( key_centerUpdate ) )
+		*isFound = hasSuppliesNearby( obj );
+}
+
+// GeneralsX @bugfix Bluejanis 16/12/2026 A poor AI spent everything on units and never had enough for the next supply center.
+Bool AIPlayer::isOutOfSupplies() const
+{
+	Bool isFound = FALSE;
+	m_player->iterateObjects( findCenterWithSupplies, &isFound );
+	return !isFound;
+}
+
+Bool AIPlayer::isSavingForSupplyCenter()
+{
+	if( !isMaverickAI() || TheGameLogic->isInSinglePlayerGame() )
+		return FALSE;
+
+	for( BuildListInfo *info = m_player->getBuildList(); info; info = info->getNext() )
+	{
+		if( info->getObjectID() != INVALID_ID || !info->isPriorityBuild() || !info->isBuildable() )
+			continue;
+		const ThingTemplate *tmpl = TheThingFactory->findTemplate( info->getTemplateName() );
+		if( tmpl && tmpl->isKindOf( KINDOF_CASH_GENERATOR ) && isLocationSafe( info->getLocation(), tmpl ) && !isCloserToEnemy( info->getLocation() ) )
+			return m_player->getMoney()->countMoney() < (UnsignedInt)tmpl->calcCostToBuild( m_player ) && isOutOfSupplies();
+	}
+	return FALSE;
+}
+
+void AIPlayer::queueNextSupplyCenter()
+{
+	AsciiString supplyCenterName;
+	for( BuildListInfo *info = m_player->getBuildList(); info; info = info->getNext() )
+	{
+		if( !info->isSupplyBuilding() || info->getTemplateName().isEmpty() )
+			continue;
+		const ThingTemplate *tmpl = TheThingFactory->findTemplate( info->getTemplateName() );
+		if( tmpl && tmpl->isKindOf( KINDOF_STRUCTURE ) && tmpl->isKindOf( KINDOF_CASH_GENERATOR ) )
+		{
+			supplyCenterName = info->getTemplateName();
+			break;
+		}
+	}
+	if( supplyCenterName.isEmpty() )
+		return;
+
+	if( findSupplyCenter( 1000 ) != nullptr )
+	{
+		buildBySupplies( 1000, supplyCenterName );
+	}
+}
+
 Object *AIPlayer::findMaverickUnitFactory( const ThingTemplate *thing )
 {
 	if( thing == nullptr )
@@ -5055,6 +5173,11 @@ void AIPlayer::doAdaptiveEconomy()
 	if( !m_influence.isBuilt() )
 		rebuildInfluence();
 
+	if( !TheGameLogic->isInSinglePlayerGame() && !isSavingForSupplyCenter() && isOutOfSupplies() )
+		queueNextSupplyCenter();
+	if( isSavingForSupplyCenter() )
+		return;
+
 	// GeneralsX @feature fbraz3 01/12/2026 Actively build China Speaker/Propaganda Towers near production/choke hubs
 	if( m_baseCenterSet && m_player->getMoney()->countMoney() >= 800 )
 	{
@@ -5654,28 +5777,8 @@ void AIPlayer::doAdaptiveEconomy()
 		}
 	}
 
-	if( m_player->getMoney()->countMoney() < 1500 )
-		return;
-
-	AsciiString supplyCenterName;
-	for( BuildListInfo *info = m_player->getBuildList(); info; info = info->getNext() )
-	{
-		if( !info->isSupplyBuilding() || info->getTemplateName().isEmpty() )
-			continue;
-		const ThingTemplate *tmpl = TheThingFactory->findTemplate( info->getTemplateName() );
-		if( tmpl && tmpl->isKindOf( KINDOF_STRUCTURE ) && tmpl->isKindOf( KINDOF_CASH_GENERATOR ) )
-		{
-			supplyCenterName = info->getTemplateName();
-			break;
-		}
-	}
-	if( supplyCenterName.isEmpty() )
-		return;
-
-	if( findSupplyCenter( 1000 ) != nullptr )
-	{
-		buildBySupplies( 1000, supplyCenterName );
-	}
+	if( m_player->getMoney()->countMoney() >= 1500 )
+		queueNextSupplyCenter();
 }
 
 //----------------------------------------------------------------------------------------------------------

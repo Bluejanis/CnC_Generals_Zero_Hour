@@ -205,6 +205,12 @@ public:
 	Bool isSupplySourceAttacked();
 	/// Does an ally use this supply source, or is it in the base of an ally who can still build there?
 	Bool isSupplySourceOfAlly( const Object *supplySource ) const;
+	/// Is this place clearly closer to an enemy than to our team?
+	Bool isCloserToEnemy( const Coord3D *pos ) const;
+	/// Is there no supply center left with supplies to collect?
+	Bool isOutOfSupplies() const;
+	/// Without income, the next supply center comes before new units.
+	Bool isSavingForSupplyCenter();
 
 	Bool isLocationSafe( const Coord3D *pos, const ThingTemplate *tthing);
 
@@ -260,6 +266,7 @@ protected:
 	void updateBridgeRepair();
 	Bool dozerInQueue();
 	Object *findSupplyCenter(Int minSupplies);
+	void queueNextSupplyCenter();
 	static void getPlayerStructureBounds(Region2D *bounds, Int playerNdx, Bool conservative = FALSE );
 	void doScouting();
 	void updateStartIntel();

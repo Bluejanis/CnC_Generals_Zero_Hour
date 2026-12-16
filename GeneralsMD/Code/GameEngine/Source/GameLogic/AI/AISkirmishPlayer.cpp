@@ -202,6 +202,10 @@ void AISkirmishPlayer::processBaseBuilding()
 			if (!isLocationSafe(info->getLocation(), curPlan)) {
 				continue;
 			}
+			// The front can move between the decision for new supplies and the construction.
+			if (info->isPriorityBuild() && curPlan->isKindOf(KINDOF_CASH_GENERATOR) && isCloserToEnemy(info->getLocation())) {
+				continue;
+			}
 			if (info->isPriorityBuild()) {
 				// Always take priority build, unless we already have priority build.
 				if (!isPriority) {
@@ -967,7 +971,7 @@ void AISkirmishPlayer::doTeamBuilding()
 		m_teamDelay--;
 		if (m_teamDelay<1) {
 			queueUnits(); // update the queues.
-			if (m_readyToBuildTeam) {
+			if (m_readyToBuildTeam && !isSavingForSupplyCenter()) {
 				processTeamBuilding();
 			}
 			m_teamDelay = 2*LOGICFRAMES_PER_SECOND; // check again in 5 seconds.
