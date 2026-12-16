@@ -2,6 +2,12 @@ Unofficial GeneralsX Zero Hour build based on GeneralsX 1.5.0.
 
 All players need this release, otherwise matches with AI players go out of sync.
 
+## New in 1.6.3
+
+- Added Rush AI as a selectable opponent. Its openings use both armies when the opponent faction is known.
+- Rush AI fields Humvees with Missile Defenders, uses Chinese Helix or War Factory openings by matchup, and pressures early with GLA Technicals.
+- Rush AI sells its Command Center once it has enough builders and a supply site. Loaded Humvees use passenger weapon range and a clear withdrawal path to kite.
+
 ## New in 1.6.2
 
 - AI players build defenses where the closest enemies enter their base, for example at the side ramps on Defcon 6. Before, these defenses followed path markers that many maps do not have.
