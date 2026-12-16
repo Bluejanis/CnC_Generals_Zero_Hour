@@ -63,7 +63,7 @@
 #undef max
 #endif
 #include "GameNetwork/GeneralsOnline/OnlineServices_Manager.h"
-class NGMPGame;
+#include "GameNetwork/GeneralsOnline/NGMPGame.h"
 extern NGMPGame* TheNGMPGame;
 #endif
 
@@ -629,6 +629,14 @@ void RecorderClass::startRecording(GameDifficulty diff, GameMode originalGameMod
 				}
 			}
 		}
+#if defined(SAGE_USE_NGMP)
+		// GeneralsX @bugfix Bluejanis 16/12/2026 Replays of online matches did not contain the other players.
+		else if (TheNGMPGame)
+		{
+			theSlotList = GameInfoToAsciiString(TheNGMPGame);
+			localIndex = TheNGMPGame->getLocalSlotNum();
+		}
+#endif
 #if defined(SAGE_USE_GAMESPY)
 		else
 		{
