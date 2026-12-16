@@ -42,7 +42,8 @@ enum SlotState CPP_11(: Int)
 	SLOT_MED_AI,
 	SLOT_BRUTAL_AI,
 	SLOT_PLAYER,
-	SLOT_MAVERICK_AI // GeneralsX @feature fbraz3 25/11/2026 Advanced cooperative Maverick Army AI (appended to preserve wire/save indices)
+	SLOT_MAVERICK_AI, // GeneralsX @feature fbraz3 25/11/2026 Advanced cooperative Maverick Army AI (appended to preserve wire/save indices)
+	SLOT_RUSH_AI // GeneralsX @feature Codex 16/12/2026 Tournament-style opening and combat AI.
 };
 
 enum

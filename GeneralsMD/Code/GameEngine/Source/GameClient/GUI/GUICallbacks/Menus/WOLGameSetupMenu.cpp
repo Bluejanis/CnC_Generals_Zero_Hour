@@ -1547,6 +1547,8 @@ void InitWOLGameGadgets()
 			GadgetComboBoxSetItemData(comboBoxPlayer[i], 4, (void *)SLOT_BRUTAL_AI);
 			GadgetComboBoxAddEntry(comboBoxPlayer[i],UnicodeString(L"Maverick Army"),GameSpyColor[GSCOLOR_PLAYER_NORMAL]);
 			GadgetComboBoxSetItemData(comboBoxPlayer[i], 5, (void *)SLOT_MAVERICK_AI);
+			GadgetComboBoxAddEntry(comboBoxPlayer[i],UnicodeString(L"Rush AI"),GameSpyColor[GSCOLOR_PLAYER_NORMAL]);
+			GadgetComboBoxSetItemData(comboBoxPlayer[i], 6, (void *)SLOT_RUSH_AI);
 			GadgetComboBoxSetMaxDisplay(comboBoxPlayer[i], GadgetComboBoxGetLength(comboBoxPlayer[i]));
 			GadgetComboBoxSetSelectedPos(comboBoxPlayer[i],0);
 		}
@@ -2113,6 +2115,8 @@ void WOLGameSetupMenuUpdate( WindowLayout * layout, void *userData)
 							GadgetComboBoxSetItemData(comboBoxPlayer[i], 4, (void *)SLOT_BRUTAL_AI);
 							GadgetComboBoxAddEntry(comboBoxPlayer[i], UnicodeString(L"Maverick Army"), GameSpyColor[GSCOLOR_PLAYER_NORMAL]);
 							GadgetComboBoxSetItemData(comboBoxPlayer[i], 5, (void *)SLOT_MAVERICK_AI);
+							GadgetComboBoxAddEntry(comboBoxPlayer[i], UnicodeString(L"Rush AI"), GameSpyColor[GSCOLOR_PLAYER_NORMAL]);
+							GadgetComboBoxSetItemData(comboBoxPlayer[i], 6, (void *)SLOT_RUSH_AI);
 							GadgetComboBoxSetMaxDisplay(comboBoxPlayer[i], GadgetComboBoxGetLength(comboBoxPlayer[i]));
 							GadgetComboBoxSetSelectedPos(comboBoxPlayer[i], 0);
 							comboBoxPlayer[i]->winEnable(TRUE);

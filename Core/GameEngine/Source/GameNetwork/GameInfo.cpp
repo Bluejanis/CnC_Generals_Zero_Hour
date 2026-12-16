@@ -204,9 +204,15 @@ void GameSlot::setMapAvailability( Bool hasMap )
 	}
 }
 
+static Bool isComputerSlotState(SlotState state)
+{
+	return state == SLOT_EASY_AI || state == SLOT_MED_AI || state == SLOT_BRUTAL_AI ||
+		state == SLOT_MAVERICK_AI || state == SLOT_RUSH_AI;
+}
+
 void GameSlot::setState( SlotState state, UnicodeString name, UnsignedInt IP )
 {
-	if (!(isAI() &&  (state == SLOT_EASY_AI || state == SLOT_MED_AI || state == SLOT_BRUTAL_AI || state == SLOT_MAVERICK_AI)))
+	if (!(isAI() && isComputerSlotState(state)))
 	{
 		m_color = -1;
 		m_startPos = -1;
@@ -248,6 +254,9 @@ void GameSlot::setState( SlotState state, UnicodeString name, UnsignedInt IP )
 		case SLOT_MAVERICK_AI:
 			m_name = UnicodeString(L"Maverick Army");
 			break;
+		case SLOT_RUSH_AI:
+			m_name = UnicodeString(L"Rush AI");
+			break;
 		case SLOT_CLOSED:
 		default:
 			m_name = TheGameText->fetch("GUI:Closed");
@@ -266,12 +275,12 @@ Bool GameSlot::isHuman() const
 
 Bool GameSlot::isOccupied() const
 {
-	return m_state == SLOT_PLAYER || m_state == SLOT_EASY_AI || m_state == SLOT_MED_AI || m_state == SLOT_BRUTAL_AI || m_state == SLOT_MAVERICK_AI;
+	return isHuman() || isAI();
 }
 
 Bool GameSlot::isAI() const
 {
-	return m_state == SLOT_EASY_AI || m_state == SLOT_MED_AI || m_state == SLOT_BRUTAL_AI || m_state == SLOT_MAVERICK_AI;
+	return isComputerSlotState(m_state);
 }
 
 Bool GameSlot::isPlayer( AsciiString userName ) const
@@ -1053,6 +1062,8 @@ static AsciiString buildGameInfoAsciiString(const GameInfo& game, const AsciiStr
 				c = 'M';
 			else if (slot->getState() == SLOT_MAVERICK_AI)
 				c = 'X';
+			else if (slot->getState() == SLOT_RUSH_AI)
+				c = 'R';
 			else
 				c = 'H';
 			str.format("C%c,%d,%d,%d,%d:", c,
@@ -1561,6 +1572,9 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options, Int simulat
 									newSlot[i].setState(SLOT_MAVERICK_AI);
 								}
 								break;
+								case 'R':
+									newSlot[i].setState(SLOT_RUSH_AI);
+									break;
 								default:
 								{
 									optionsOk = false;

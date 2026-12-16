@@ -192,6 +192,8 @@ public:
 	/// Difficulty level for this player.
 	GameDifficulty getAIDifficulty() const;
 	void setAIDifficulty(GameDifficulty difficulty) {m_difficulty = difficulty;}
+	Bool isRushAI() const { return m_isRushAI; }
+	void setRushAI(Bool isRush) { m_isRushAI = isRush; }
 	Bool isMaverickAI() const { return m_isMaverickAI; }
 	void setMaverickAI(Bool isMaverick) { m_isMaverickAI = isMaverick; }
 	void buildBySupplies(Int minimumCash, const AsciiString &thingName, Bool ownBaseOnly = FALSE ); ///< Builds a building by supplies.
@@ -262,7 +264,7 @@ protected:
 	Object *findFactory(const ThingTemplate *thing, Bool busyOK); ///< Find a factory to build a unit.  If force is true, may return a busy factory.
 	Object *findMaverickUnitFactory(const ThingTemplate *thing);
 	const ThingTemplate *cheapestCapturerTemplate();
-	Bool queueMaverickDefaultTeamUnit(const ThingTemplate *tmpl);
+	Bool queueMaverickDefaultTeamUnit(const ThingTemplate *tmpl, Bool isScout = TRUE);
 	void queueUnits();						///< Check the team build list, & queue up units at any idle factories.
 	void checkForSupplyCenter( BuildListInfo *info, Object *bldg);
  	void queueSupplyTruck();
@@ -280,6 +282,11 @@ protected:
 	void queueScout();
 	const ThingTemplate *cheapestScoutTemplate();
 	void doAdaptiveEconomy();
+	void doRushOpening();
+	Bool rushHasKnownOpponent(const char *faction);
+	Int rushWarFactoryLimit();
+	void queueRushStructure(KindOfType kind, Int goal);
+	Bool queueRushUnit(const char *unitSuffix);
 	void investInSecondaryIncome();
 	void buildSpecificBuildingNearPosition(const AsciiString &thingName, const Coord3D *location);
 	void rebuildInfluence();
@@ -305,6 +312,7 @@ protected:
 
 	GameDifficulty m_difficulty;
 	Bool m_isMaverickAI;
+	Bool m_isRushAI;
 
 	enum { MAX_AI_SCOUTS = 2 };
 	ObjectID	m_scoutID[MAX_AI_SCOUTS];

@@ -145,6 +145,8 @@ void AISkirmishPlayer::processBaseBuilding()
 		if (isOpening) {
 			queueOpeningSupplyCenter();
 		}
+		const Bool limitRushFactories = isRushAI() && TheGameLogic->getFrame() < 150u*LOGICFRAMES_PER_SECOND &&
+			m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_FS_WARFACTORY), KINDOFMASK_NONE) >= rushWarFactoryLimit();
 		const ThingTemplate *bldgPlan=nullptr;
 		BuildListInfo	*bldgInfo = nullptr;
 		Bool isPriority = false;
@@ -242,6 +244,8 @@ void AISkirmishPlayer::processBaseBuilding()
 			if (bldg) {
 				continue; // already built.
 			}
+			if (limitRushFactories && curPlan->isKindOf(KINDOF_FS_WARFACTORY))
+				continue;
 			// Make sure it is safe to build here.
 			if (!isLocationSafe(info->getLocation(), curPlan)) {
 				continue;

@@ -882,6 +882,7 @@ DEFINE_KEY(skirmishDifficulty)
 	Usage: (optional) if present, enables cooperative Maverick Army AI behaviors
 */
 DEFINE_KEY(skirmishMaverickAI)
+DEFINE_KEY(skirmishRushAI)
 
 /**
 	Which: Player Properties

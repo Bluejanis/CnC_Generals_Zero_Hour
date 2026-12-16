@@ -889,6 +889,9 @@ void Player::initFromDict(const Dict* d)
 		if (m_ai)
 		{
 			m_ai->setAIDifficulty(difficulty);
+			Bool rushExists = false;
+			const Bool isRush = d->getBool(TheKey_skirmishRushAI, &rushExists);
+			m_ai->setRushAI(rushExists && isRush);
 			Bool maverickExists = false;
 			Bool isMaverick = d->getBool(TheKey_skirmishMaverickAI, &maverickExists);
 			if (maverickExists && isMaverick)

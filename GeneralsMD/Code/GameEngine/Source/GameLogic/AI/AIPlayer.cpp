@@ -47,6 +47,7 @@
 #include "GameClient/ControlBar.h"
 #include "GameClient/TerrainVisual.h"
 #include "GameLogic/GameLogic.h"
+#include "GameNetwork/GameInfo.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/AIPlayer.h"
 #include "GameLogic/TeamRecruitment.h"
@@ -95,6 +96,7 @@ m_attackedSupplyCenter(INVALID_ID),
 m_teamSeconds(10),
 m_curWarehouseID(INVALID_ID),
 m_isMaverickAI(false),
+m_isRushAI(false),
 m_scoutTimer(1),
 m_startIntelFrame(0),
 m_maverickLastEnemyFrame(0),
@@ -3472,6 +3474,9 @@ void AIPlayer::update()
 {
 	//USE_PERF_TIMER(AIPlayer_update)
 
+	if (isRushAI())
+		doRushOpening();
+
 	doBaseBuilding();		// See if it's time to build another building.
 
 	checkReadyTeams(); // See if any teams are ready to start.
@@ -3487,7 +3492,8 @@ void AIPlayer::update()
 	if (isMaverickAI())
 	{
 		doScouting();
-		doAdaptiveEconomy();
+		if (!isRushAI() || TheGameLogic->getFrame() >= 150u*LOGICFRAMES_PER_SECOND)
+			doAdaptiveEconomy();
 		doTactics();
 		doRetreats();
 		doCapture();
@@ -3787,7 +3793,7 @@ void AIPlayer::xfer( Xfer *xfer )
 {
 
 	// version
-	XferVersion currentVersion = 3;
+	XferVersion currentVersion = 4;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -3980,6 +3986,8 @@ void AIPlayer::xfer( Xfer *xfer )
 		xfer->xferUnsignedInt( &m_maverickLastEnemyFrame );
 		xfer->xferUnsignedInt( &m_maverickLastRushFrame );
 	}
+	if (version >= 4)
+		xfer->xferBool(&m_isRushAI);
 
 }
 
@@ -4658,7 +4666,7 @@ Object *AIPlayer::findMaverickUnitFactory( const ThingTemplate *thing )
 	return busyFactory;
 }
 
-Bool AIPlayer::queueMaverickDefaultTeamUnit( const ThingTemplate *tmpl )
+Bool AIPlayer::queueMaverickDefaultTeamUnit( const ThingTemplate *tmpl, Bool isScout )
 {
 	Object *factory = findMaverickUnitFactory( tmpl );
 	if( factory == nullptr )
@@ -4674,7 +4682,7 @@ Bool AIPlayer::queueMaverickDefaultTeamUnit( const ThingTemplate *tmpl )
 	order->m_numRequired = 1;
 	order->m_required = true;
 	order->m_isResourceGatherer = FALSE;
-	order->m_isScout = TRUE;
+	order->m_isScout = isScout;
 	order->m_next = nullptr;
 
 	TeamInQueue *team = newInstance(TeamInQueue);
@@ -5912,6 +5920,170 @@ static Bool maverickKnowsAbout( const Object *obj, Int observerNdx )
 	return observer != nullptr && observer->getRelationship( obj->getTeam() ) == ALLIES;
 }
 
+// GeneralsX @feature Codex 16/12/2026 Select rush plans using the public lobby faction or observed enemy buildings.
+Bool AIPlayer::rushHasKnownOpponent(const char *faction)
+{
+	Player *enemy = getAiEnemy();
+	if (!enemy || !enemy->getSide().startsWith(faction))
+		return FALSE;
+
+	if (TheGameInfo)
+	{
+		for (Int i = 0; i < MAX_SLOTS; ++i)
+		{
+			const GameSlot *slot = TheGameInfo->getConstSlot(i);
+			if (slot && slot->isOccupied() && slot->getStartPos() == enemy->getMpStartIndex() &&
+				slot->hasSavedOriginalSetup() && slot->getOriginalPlayerTemplate() >= 0)
+				return TRUE;
+		}
+	}
+
+	for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+	{
+		if (obj->getControllingPlayer() == enemy && !obj->isEffectivelyDead() &&
+			obj->isKindOf(KINDOF_STRUCTURE) && maverickKnowsAbout(obj, m_player->getPlayerIndex()))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+Int AIPlayer::rushWarFactoryLimit()
+{
+	return m_player->getSide().startsWith("China") && rushHasKnownOpponent("China") &&
+		m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_FS_SUPPLY_CENTER), KINDOFMASK_NONE) >= 2 ? 2 : 1;
+}
+
+void AIPlayer::queueRushStructure(KindOfType kind, Int goal)
+{
+	const Int owned = m_player->countObjects(MAKE_KINDOF_MASK(kind), KINDOFMASK_NONE);
+	if (owned >= goal)
+		return;
+	for (BuildListInfo *info = m_player->getBuildList(); info; info = info->getNext())
+	{
+		const ThingTemplate *planned = TheThingFactory->findTemplate(info->getTemplateName());
+		if (planned && planned->isKindOf(kind) && info->isPriorityBuild() &&
+			info->isBuildable() && info->getObjectID() == INVALID_ID)
+			return;
+	}
+
+	Object *builder = findDozer(&m_baseCenter);
+	if (!builder)
+		return;
+	const CommandSet *set = TheControlBar->findCommandSet(builder->getCommandSetString());
+	for (Int i = 0; set && i < MAX_COMMANDS_PER_SET; ++i)
+	{
+		const CommandButton *button = set->getCommandButton(i);
+		const ThingTemplate *structure = button ? button->getThingTemplate() : nullptr;
+		if (structure && structure->isKindOf(kind) && button->getCommandType() == GUI_COMMAND_DOZER_CONSTRUCT &&
+			TheBuildAssistant->canMakeUnit(builder, structure) == CANMAKE_OK)
+		{
+			buildSpecificBuildingNearPosition(structure->getName(), &m_baseCenter);
+			m_buildDelay = 0;
+			return;
+		}
+	}
+}
+
+Bool AIPlayer::queueRushUnit(const char *unitSuffix)
+{
+	for (const ThingTemplate *unit = TheThingFactory->firstTemplate(); unit; unit = unit->friend_getNextTemplate())
+	{
+		const AsciiString name = unit->getName();
+		const size_t length = strlen(unitSuffix);
+		if (!(unit->isKindOf(KINDOF_INFANTRY) || unit->isKindOf(KINDOF_VEHICLE) || unit->isKindOf(KINDOF_AIRCRAFT)) ||
+			name.getLength() < length || strcmp(name.str() + name.getLength() - length, unitSuffix) != 0 ||
+			!m_player->canBuild(unit))
+			continue;
+		if (queueMaverickDefaultTeamUnit(unit, FALSE))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+// GeneralsX @feature Codex 16/12/2026 Convert the World Series opening observations into faction-specific priorities.
+void AIPlayer::doRushOpening()
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const UnsignedInt second = LOGICFRAMES_PER_SECOND;
+	if (!m_baseCenterSet || now == 0 || now >= 150u*second || now % second != 0)
+		return;
+
+	const AsciiString side = m_player->getSide();
+	const Bool usa = side.startsWith("America");
+	const Bool china = side.startsWith("China");
+	const Bool gla = side.startsWith("GLA");
+	if (!usa && !china && !gla)
+		return;
+
+	const Int builders = m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_DOZER), KINDOFMASK_NONE);
+	const Int supplies = m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_FS_SUPPLY_CENTER), KINDOFMASK_NONE);
+	if (builders < (gla ? 4 : 2))
+		queueDozer();
+
+	if (builders >= (gla ? 4 : 2) && supplies > 0 && now >= (gla ? 24u : 15u)*second && now <= 65u*second)
+	{
+		for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+		{
+			if (obj->getControllingPlayer() != m_player || !obj->isKindOf(KINDOF_COMMANDCENTER) ||
+				obj->isEffectivelyDead() || obj->testStatus(OBJECT_STATUS_SOLD) || obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
+				continue;
+			ProductionUpdateInterface *production = obj->getProductionUpdateInterface();
+			if (!production || production->getProductionCount() > 0)
+				break;
+			for (BuildListInfo *info = m_player->getBuildList(); info; info = info->getNext())
+			{
+				if (info->getObjectID() == obj->getID())
+					info->setNumRebuilds(0);
+			}
+			TheBuildAssistant->sellObject(obj);
+			break;
+		}
+	}
+
+	if (supplies == 0 || !m_player->getCanBuildBase())
+		return;
+
+	const Bool chinaMirror = china && rushHasKnownOpponent("China");
+	const Bool opposingAirForce = rushHasKnownOpponent("AmericaAirForceGeneral");
+	const Bool helixOpening = china && !chinaMirror && !opposingAirForce &&
+		(rushHasKnownOpponent("America") || rushHasKnownOpponent("GLA"));
+	const Bool airMirror = side == "AmericaAirForceGeneral" && opposingAirForce;
+	if (helixOpening || airMirror)
+		queueRushStructure(KINDOF_FS_AIRFIELD, 1);
+	const Int airfields = m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_FS_AIRFIELD), KINDOFMASK_NONE);
+	if (!airMirror && (!helixOpening || airfields > 0 || now >= 80u*second))
+		queueRushStructure(KINDOF_FS_WARFACTORY, rushWarFactoryLimit());
+
+	if (usa)
+	{
+		if (airMirror)
+			queueRushUnit("JetRaptor");
+		else
+		{
+			queueRushUnit("VehicleHumvee");
+			if (now >= 30u*second)
+				queueRushUnit("InfantryMissileDefender");
+		}
+	}
+	else if (gla)
+	{
+		if (now < 75u*second)
+			queueRushUnit("VehicleTechnical");
+		else if (!queueRushUnit("VehicleQuadCannon"))
+			queueRushUnit("VehicleTechnical");
+	}
+	else if (helixOpening && airfields > 0)
+	{
+		if (m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_AIRCRAFT), KINDOFMASK_NONE) == 0)
+			queueRushUnit("VehicleHelix");
+		queueRushUnit("InfantryTankHunter");
+	}
+	else if (!queueRushUnit("VehicleListeningOutpost"))
+	{
+		queueRushUnit("VehicleGattlingTank");
+	}
+}
+
 static Real maverickCombatPower( const Object *obj )
 {
 	if( obj == nullptr || !obj->isKindOf( KINDOF_CAN_ATTACK ) )
@@ -6156,6 +6328,222 @@ static void maverickBuildCombatAllies( const Player *player, std::vector<Maveric
 	}
 }
 
+static Real rushWeaponRange(const Object *obj, Int targetMask)
+{
+	Real range = 0.0f;
+	for (Int slot = 0; slot < WEAPONSLOT_COUNT; ++slot)
+	{
+		const Weapon *weapon = obj->getWeaponInWeaponSlot(static_cast<WeaponSlotType>(slot));
+		if (weapon && (weapon->getAntiMask() & targetMask))
+			range = max<Real>(range, weapon->getAttackRange(obj));
+	}
+	return range;
+}
+
+static Real rushWeaponRangeWithPassengers(const Object *obj, Int targetMask = WEAPON_ANTI_GROUND)
+{
+	Real range = rushWeaponRange(obj, targetMask);
+	const ContainModuleInterface *contain = obj->getContain();
+	if (contain && contain->isPassengerAllowedToFire())
+	{
+		const ContainedItemsList *passengers = contain->getContainedItemsList();
+		if (passengers)
+		{
+			for (Object *passenger : *passengers)
+			{
+				if (passenger && !passenger->isEffectivelyDead())
+					range = max<Real>(range, rushWeaponRange(passenger, targetMask));
+			}
+		}
+	}
+	return range;
+}
+
+// GeneralsX @feature Codex 16/12/2026 Kite with the passengers' effective range and a clear retreat path.
+static Bool rushKiteTransport(Object *unit, const Player *player, const AIInfluenceMap &influence)
+{
+	const ContainModuleInterface *contain = unit->getContain();
+	if (!contain || !contain->isPassengerAllowedToFire() || contain->getContainCount() == 0)
+		return FALSE;
+
+	const Real range = rushWeaponRangeWithPassengers(unit);
+	if (range <= 0.0f)
+		return FALSE;
+	const Coord3D &pos = *unit->getPosition();
+	Object *target = nullptr;
+	Real leastClearance = 0.0f;
+	Real separation = 0.0f;
+	Real targetRange = 0.0f;
+	for (Object *enemy = TheGameLogic->getFirstObject(); enemy; enemy = enemy->getNextObject())
+	{
+		if (enemy->isEffectivelyDead() || enemy->isContained() || enemy->isKindOf(KINDOF_PROJECTILE) ||
+			enemy->isKindOf(KINDOF_AIRCRAFT) || player->getRelationship(enemy->getTeam()) != ENEMIES ||
+			!maverickKnowsAbout(enemy, player->getPlayerIndex()))
+			continue;
+		const Coord3D &other = *enemy->getPosition();
+		const Real distSqr = sqr(pos.x - other.x) + sqr(pos.y - other.y);
+		if (distSqr > sqr(range + 120.0f))
+			continue;
+		const Real enemyRange = rushWeaponRangeWithPassengers(enemy);
+		if (enemyRange <= 0.0f)
+			continue;
+		const Real distance = WWMath::Sqrtf(distSqr);
+		const Real clearance = distance - enemyRange - enemy->getGeometryInfo().getBoundingCircleRadius();
+		if (!target || clearance < leastClearance)
+		{
+			target = enemy;
+			leastClearance = clearance;
+			separation = distance;
+			targetRange = enemyRange;
+		}
+	}
+	if (!target || separation < 1.0f)
+		return FALSE;
+
+	// If the ranges overlap, the general retreat and target-selection logic can still disengage.
+	const Real hull = unit->getGeometryInfo().getBoundingCircleRadius();
+	const Real targetHull = target->getGeometryInfo().getBoundingCircleRadius();
+	const Real safeDistance = targetRange + hull + 24.0f;
+	const Real firingDistance = range + targetHull - 14.0f;
+	if (safeDistance + 10.0f >= firingDistance)
+		return FALSE;
+	AIUpdateInterface *ai = unit->getAI();
+	if (separation >= safeDistance && separation <= firingDistance)
+	{
+		if (TheAI->pathfinder()->isAttackViewBlockedByObstacle(unit, pos, target, *target->getPosition()))
+			return FALSE;
+		const ContainedItemsList *passengers = contain->getContainedItemsList();
+		Bool canFireFromHere = FALSE;
+		if (passengers)
+		{
+			for (Object *passenger : *passengers)
+			{
+				AIUpdateInterface *gunner = passenger && !passenger->isEffectivelyDead() ? passenger->getAI() : nullptr;
+				const Weapon *weapon = gunner ? passenger->getCurrentWeapon() : nullptr;
+				if (!weapon || !(weapon->getAntiMask() & WEAPON_ANTI_GROUND) ||
+					!weapon->isWithinAttackRange(passenger, target))
+					continue;
+				canFireFromHere = TRUE;
+				if (ai->isMoving() || ai->isAttacking())
+					ai->aiIdle(CMD_FROM_AI);
+				if (!gunner->isAttacking() || gunner->getGoalObject() != target)
+					gunner->aiAttackObject(target, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+			}
+		}
+		return canFireFromHere;
+	}
+	// Leave normal pursuit and routing in control until the transport reaches firing range.
+	if (separation > firingDistance)
+		return FALSE;
+
+	const Coord3D &other = *target->getPosition();
+	const Coord3D *goal = ai->getGoalPosition();
+	if (ai->isMoving() && !ai->isAttacking() && goal &&
+		sqr(goal->x - other.x) + sqr(goal->y - other.y) > sqr(separation + 12.0f) &&
+		sqr(goal->x - pos.x) + sqr(goal->y - pos.y) <= sqr(150.0f) &&
+		influence.enemyAt(goal->x, goal->y) <= influence.enemyAt(pos.x, pos.y))
+		return TRUE;
+
+	const Real awayX = WWMath::Div_Safe(pos.x - other.x, separation, 0.0f);
+	const Real awayY = WWMath::Div_Safe(pos.y - other.y, separation, 0.0f);
+	const Real preferred = (safeDistance + firingDistance) * 0.5f;
+	const Real step = max<Real>(32.0f, min<Real>(115.0f, preferred - separation));
+	const Real currentThreat = influence.enemyAt(pos.x, pos.y);
+	Region3D extent;
+	TheTerrainLogic->getExtent(&extent);
+	for (Int turn : {0, -1, 1})
+	{
+		const Real side = Real(turn) * 0.65f;
+		Coord3D next;
+		next.x = pos.x + step*(awayX - side*awayY);
+		next.y = pos.y + step*(awayY + side*awayX);
+		if (next.x <= extent.lo.x + hull || next.x >= extent.hi.x - hull ||
+			next.y <= extent.lo.y + hull || next.y >= extent.hi.y - hull)
+			continue;
+		next.z = TheTerrainLogic->getGroundHeight(next.x, next.y);
+		if (influence.enemyAt(next.x, next.y) > currentThreat ||
+			!TheAI->pathfinder()->isLinePassable(unit, ai->getLocomotorSet().getValidSurfaces(),
+				unit->getLayer(), pos, next, FALSE, FALSE))
+			continue;
+		ai->aiMoveToPosition(&next, CMD_FROM_AI);
+		return TRUE;
+	}
+	return FALSE;
+}
+
+static void rushUseHelix(Object *helix, Player *player, const Coord3D &home, const Coord3D *rally)
+{
+	AIUpdateInterface *ai = helix->getAI();
+	ContainModuleInterface *contain = helix->getContain();
+	if (!ai || !contain)
+		return;
+	if (!contain->isPassengerAllowedToFire())
+	{
+		const CommandSet *commands = TheControlBar->findCommandSet(helix->getCommandSetString());
+		for (Int i = 0; commands && i < MAX_COMMANDS_PER_SET; ++i)
+		{
+			const CommandButton *button = commands->getCommandButton(i);
+			const UpgradeTemplate *upgrade = button && button->getCommandType() == GUI_COMMAND_OBJECT_UPGRADE
+				? button->getUpgradeTemplate() : nullptr;
+			ProductionUpdateInterface *production = helix->getProductionUpdateInterface();
+			if (upgrade && strstr(upgrade->getUpgradeName().str(), "HelixBattleBunker") &&
+				production && !helix->hasUpgrade(upgrade) && production->canQueueUpgrade(upgrade) == CANMAKE_OK)
+			{
+				production->queueUpgrade(upgrade);
+				return;
+			}
+		}
+		return;
+	}
+
+	const Coord3D &pos = *helix->getPosition();
+	if (contain->getContainCount() >= 3)
+	{
+		Object *target = nullptr;
+		Real best = 0.0f;
+		for (Object *enemy = TheGameLogic->getFirstObject(); enemy; enemy = enemy->getNextObject())
+		{
+			if (enemy->isEffectivelyDead() || enemy->isContained() || player->getRelationship(enemy->getTeam()) != ENEMIES ||
+				!maverickKnowsAbout(enemy, player->getPlayerIndex()))
+				continue;
+			const Coord3D &other = *enemy->getPosition();
+			const Real distance = sqr(pos.x - other.x) + sqr(pos.y - other.y);
+			const Real threat = rushWeaponRangeWithPassengers(enemy, WEAPON_ANTI_AIRBORNE_VEHICLE);
+			if (threat > 0.0f && distance <= sqr(threat + 55.0f))
+			{
+				if (!ai->isMoving() || ai->isAttacking())
+					ai->aiMoveToPosition(&home, CMD_FROM_AI);
+				return;
+			}
+			if ((enemy->isKindOf(KINDOF_HARVESTER) || enemy->isKindOf(KINDOF_CASH_GENERATOR)) &&
+				(!target || distance < best))
+			{
+				target = enemy;
+				best = distance;
+			}
+		}
+		if (target && ai->isIdle())
+			ai->aiAttackObject(target, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+		else if (ai->isIdle() && rally && sqr(pos.x - rally->x) + sqr(pos.y - rally->y) > sqr(180.0f))
+			ai->aiMoveToPosition(rally, CMD_FROM_AI);
+		return;
+	}
+	UnsignedInt spare = contain->getContainMax() - contain->getContainCount();
+	for (Object *ally = TheGameLogic->getFirstObject(); ally && spare > 0; ally = ally->getNextObject())
+	{
+		if (ally->getControllingPlayer() != player || ally->isEffectivelyDead() || ally->isContained() ||
+			!ally->isKindOf(KINDOF_INFANTRY) || !strstr(ally->getTemplate()->getName().str(), "TankHunter") ||
+			!ally->getAI() || !ally->getAI()->isIdle() || !contain->isValidContainerFor(ally, TRUE))
+			continue;
+		const Coord3D &candidate = *ally->getPosition();
+		if (sqr(pos.x - candidate.x) + sqr(pos.y - candidate.y) <= sqr(450.0f))
+		{
+			ally->getAI()->aiEnter(helix, CMD_FROM_AI);
+			--spare;
+		}
+	}
+}
+
 void AIPlayer::doTactics()
 {
 	if( m_player == nullptr || !m_player->isPlayableSide() || !m_baseCenterSet )
@@ -6362,6 +6750,10 @@ void AIPlayer::doTactics()
 				Object *unit = objIter.cur();
 				if( unit == nullptr || unit->isEffectivelyDead() || unit->isContained() )
 					continue;
+				if (isRushAI() && unit->isKindOf(KINDOF_AIRCRAFT) &&
+					strstr(unit->getTemplate()->getName().str(), "VehicleHelix"))
+					rushUseHelix(unit, m_player, m_baseCenter,
+						m_maverickLastEnemyFrame ? &m_maverickLastEnemyPos : nullptr);
 				if( unit->isKindOf( KINDOF_STRUCTURE ) || unit->isKindOf( KINDOF_DOZER ) || unit->isKindOf( KINDOF_HARVESTER ) || unit->isKindOf( KINDOF_AIRCRAFT ) )
 					continue;
 				if( unit->getID() == m_capturerID || unit->getID() == m_hijackerID || unit->getID() == m_scoutID[0] || unit->getID() == m_scoutID[1] )
@@ -6580,6 +6972,9 @@ void AIPlayer::doTactics()
 					++supplyGuardsSent;
 					continue;
 				}
+
+				if (isRushAI() && isCombatTransport && rushKiteTransport(unit, m_player, m_influence))
+					continue;
 
 				const Real range = maverickAttackRange( unit );
 
@@ -6890,8 +7285,11 @@ void AIPlayer::doTactics()
 	}
 
 	// GeneralsX @feature fbraz3 01/12/2026 Coordinated early rush & 70/30 balanced attack waves keeping home defense reserve
-	if( !defendingHome && now >= (UnsignedInt)(90 * LOGICFRAMES_PER_SECOND) &&
-		(m_maverickLastRushFrame == 0 || now - m_maverickLastRushFrame >= (UnsignedInt)(75 * LOGICFRAMES_PER_SECOND)) )
+	const Bool rushOpening = isRushAI() && now < 180u*LOGICFRAMES_PER_SECOND;
+	const UnsignedInt waveStart = (rushOpening ? 42u : 90u)*LOGICFRAMES_PER_SECOND;
+	const UnsignedInt waveDelay = (rushOpening ? 20u : 75u)*LOGICFRAMES_PER_SECOND;
+	if( !defendingHome && now >= waveStart &&
+		(m_maverickLastRushFrame == 0 || now - m_maverickLastRushFrame >= waveDelay) )
 	{
 		Coord3D rushTarget;
 		Bool hasRushTarget = FALSE;
@@ -6993,7 +7391,7 @@ void AIPlayer::doTactics()
 			}
 
 			const Bool earlyRush = (now < (UnsignedInt)(300 * LOGICFRAMES_PER_SECOND));
-			const Int minWave = earlyRush ? 3 : 5;
+			const Int minWave = rushOpening ? 2 : (earlyRush ? 3 : 5);
 			const Int reserveCount = earlyRush ? ((numAvail >= 4) ? 1 : 0) : max<Int>( 2, (numAvail * 3) / 10 );
 			if( numAvail - reserveCount >= minWave )
 			{
