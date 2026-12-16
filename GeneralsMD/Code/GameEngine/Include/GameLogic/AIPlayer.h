@@ -203,6 +203,8 @@ public:
  	Bool isSupplySourceSafe( Int minSupplies );
 	/// Is a supply source attacked?
 	Bool isSupplySourceAttacked();
+	/// Does an ally use this supply source, or is it closer to the base of an ally than to this base?
+	Bool isSupplySourceOfAlly( const Object *supplySource ) const;
 
 	Bool isLocationSafe( const Coord3D *pos, const ThingTemplate *tthing);
 

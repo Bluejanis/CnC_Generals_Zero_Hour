@@ -2616,6 +2616,8 @@ Object *AIPlayer::findSupplyCenter(Int minimumCash)
 					// We already have a supply center.
 					continue;
 				}
+				if (isSupplySourceOfAlly(obj))
+					continue;
 
 				Real dx, dy;
 				dx = obj->getPosition()->x - m_baseCenter.x;
@@ -4360,6 +4362,42 @@ static Bool maverickStartPositionLoc( Int startNdx, Coord3D *pos )
 
 	*pos = *way->getLocation();
 	return TRUE;
+}
+
+// GeneralsX @bugfix Bluejanis 15/12/2026 The AI took the supplies of its own team.
+Bool AIPlayer::isSupplySourceOfAlly( const Object *supplySource ) const
+{
+	if( TheGameLogic->isInSinglePlayerGame() || !m_baseCenterSet )
+		return FALSE;
+
+	const Coord3D *pos = supplySource->getPosition();
+	const Real radius = SUPPLY_CENTER_CLOSE_DIST + supplySource->getGeometryInfo().getBoundingCircleRadius();
+	PartitionFilterAcceptByKindOf filterCashGenerator( MAKE_KINDOF_MASK(KINDOF_CASH_GENERATOR), KINDOFMASK_NONE );
+	PartitionFilterOnMap filterMapStatus;
+
+	PartitionFilterPlayer filterOwn( m_player, true );
+	PartitionFilter *ownFilters[] = { &filterCashGenerator, &filterOwn, &filterMapStatus, nullptr };
+	if( ThePartitionManager->getClosestObject( pos, radius, FROM_BOUNDINGSPHERE_2D, ownFilters ) )
+		return FALSE;
+
+	PartitionFilterPlayerAffiliation filterAllies( m_player, ALLOW_ALLIES, true );
+	PartitionFilter *allyFilters[] = { &filterCashGenerator, &filterAllies, &filterMapStatus, nullptr };
+	if( ThePartitionManager->getClosestObject( pos, radius, FROM_BOUNDINGSPHERE_2D, allyFilters ) )
+		return TRUE;
+
+	const Real ownDistSqr = sqr( pos->x - m_baseCenter.x ) + sqr( pos->y - m_baseCenter.y );
+	for( Int i = 0; i < ThePlayerList->getPlayerCount(); ++i )
+	{
+		Player *player = ThePlayerList->getNthPlayer( i );
+		if( player == m_player || !player->isPlayerActive() || m_player->getRelationship( player->getDefaultTeam() ) != ALLIES )
+			continue;
+
+		Coord3D start;
+		if( maverickStartPositionLoc( player->getMpStartIndex(), &start ) &&
+				sqr( pos->x - start.x ) + sqr( pos->y - start.y ) < ownDistSqr )
+			return TRUE;
+	}
+	return FALSE;
 }
 
 Object *AIPlayer::findMaverickUnitFactory( const ThingTemplate *thing )

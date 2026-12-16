@@ -32,6 +32,7 @@
 #include "Common/ResourceGatheringManager.h"
 
 #include "Common/ActionManager.h"
+#include "Common/Player.h"
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
@@ -169,6 +170,7 @@ Object *ResourceGatheringManager::findBestSupplyWarehouse( Object *queryObject )
 
 	//Otherwise, search for a good one.
 	Real bestCost = FLT_MAX;
+	const Player *player = queryObject->getControllingPlayer();
 
 	objectIDListIterator iterator = m_supplyWarehouses.begin();
 	while( iterator != m_supplyWarehouses.end() )
@@ -184,7 +186,7 @@ Object *ResourceGatheringManager::findBestSupplyWarehouse( Object *queryObject )
 		{
 			Real distanceSquared;
 			Real currentCost = computeRelativeCost( queryObject, currentWarehouse, &distanceSquared );
-			if( (currentCost < bestCost) && (distanceSquared < maxDistanceSquared) )
+			if( (currentCost < bestCost) && (distanceSquared < maxDistanceSquared) && !player->isSupplySourceOfAlly( currentWarehouse ) )
 			{
 				bestWarehouse = currentWarehouse;
 				bestCost = currentCost;

@@ -438,6 +438,9 @@ public:
 	/// Is a supply source attacked?
 	Bool isSupplySourceAttacked();
 
+	/// Should the AI leave this supply source to an ally? Always false for human players.
+	Bool isSupplySourceOfAlly( const Object *supplySource ) const;
+
 	/// Set delay between team production.
 	void setTeamDelaySeconds(Int delay);
 

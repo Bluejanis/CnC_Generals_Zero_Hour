@@ -1604,6 +1604,12 @@ Bool Player::isSupplySourceAttacked()
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool Player::isSupplySourceOfAlly( const Object *supplySource ) const
+{
+	return m_ai && m_ai->isSupplySourceOfAlly( supplySource );
+}
+
+//-------------------------------------------------------------------------------------------------
 /** Set delay between team production */
 //-------------------------------------------------------------------------------------------------
 void Player::setTeamDelaySeconds(Int delay  )
