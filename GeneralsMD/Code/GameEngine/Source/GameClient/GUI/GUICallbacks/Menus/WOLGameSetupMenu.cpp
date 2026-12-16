@@ -3440,16 +3440,6 @@ WindowMsgHandledType WOLGameSetupMenuSystem( GameWindow *window, UnsignedInt msg
 				else if ( controlID == buttonSelectMapID || controlID == buttonLoadGameID )
 				{
 					Bool showSavedMatches = controlID == buttonLoadGameID;
-#if defined(SAGE_USE_NGMP) && !defined(GENERALS_ONLINE_ALLOW_ALL_SETTINGS_FOR_STATS_MATCHES)
-					if (showSavedMatches && TheNGMPGame && TheNGMPGame->getUseStats())
-					{
-						GadgetListBoxAddEntryText(listboxGameSetupChat,
-							TheGameText->FETCH_OR_SUBSTITUTE("GUI:MultiplayerSaveNoStats",
-								L"This lobby records statistics. To continue a saved match, create a lobby without them."),
-							GameSpyColor[GSCOLOR_DEFAULT], -1, -1);
-						break;
-					}
-#endif
 					WOLMapSelectLayout = TheWindowManager->winCreateLayout( "Menus/WOLMapSelectMenu.wnd" );
 					WOLMapSelectLayout->runInit( &showSavedMatches );
 					WOLMapSelectLayout->hide( FALSE );
