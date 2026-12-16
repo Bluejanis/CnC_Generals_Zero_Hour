@@ -23,6 +23,7 @@
 - 🗺️ **Custom maps are copied in the lobby**: Players who don't have the host's map get it before the match starts.
 - 🔌 **Lost connections don't end the match**: The match is saved automatically. In LAN lobbies, the host's lobby then reopens with this save and the other players join again by themselves.
 - ⌨️ **Grid hotkeys and custom key bindings**: Commands follow their position on the keyboard, and the buttons show the keys of your keyboard layout.
+- 🤖 **Fair AI allies**: AI players don't take the supplies of their own team.
 
 ## ✨ Highlights
 

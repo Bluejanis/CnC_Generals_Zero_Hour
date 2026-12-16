@@ -6,6 +6,7 @@ Unofficial GeneralsX Zero Hour build based on GeneralsX 1.5.0.
 - After a lost connection in an online match, all players return to the lobby list and are told that the match was saved and how to continue it.
 - "Load Game" also works in online lobbies that record statistics.
 - The player list in the lobby shows all AI players, including Maverick Army, without scrolling.
+- AI players leave the supplies of their allies alone. They no longer build at supplies that an ally uses or that are closer to the base of an ally. Because of this, all players need 1.6.1, otherwise matches with allied AI players go out of sync.
 
 ## Since 1.6.0
 
