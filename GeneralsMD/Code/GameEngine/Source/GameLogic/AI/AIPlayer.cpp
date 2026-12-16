@@ -573,8 +573,13 @@ Object *AIPlayer::buildStructureWithDozer(const ThingTemplate *bldgPlan, BuildLi
 		return nullptr;
 	}
 
+	// GeneralsX @bugfix Bluejanis 16/12/2026 The layout of the AI is larger than some bases, then it built down in the open.
+	Bool stayOnBaseLevel = isSkirmishAI() && m_baseCenterSet && !TheGameLogic->isInSinglePlayerGame() &&
+		!bldgPlan->isKindOf( KINDOF_FS_BASE_DEFENSE ) && !bldgPlan->isKindOf( KINDOF_FS_SUPPLY_CENTER ) &&
+		sqr( pos.x - m_baseCenter.x ) + sqr( pos.y - m_baseCenter.y ) <= sqr( m_baseRadius );
+
 	// validate the the position to build at is valid
-	if( TheBuildAssistant->isLocationLegalToBuild( &pos, bldgPlan, angle,
+	if( (stayOnBaseLevel && !isOnBaseLevel( &pos )) || TheBuildAssistant->isLocationLegalToBuild( &pos, bldgPlan, angle,
 																								 BuildAssistant::CLEAR_PATH |
 																								 BuildAssistant::TERRAIN_RESTRICTIONS |
 																								 BuildAssistant::NO_OBJECT_OVERLAP,
@@ -592,51 +597,48 @@ Object *AIPlayer::buildStructureWithDozer(const ThingTemplate *bldgPlan, BuildLi
 				limit = 120*PATHFIND_CELL_SIZE_F;
 			}
 			Coord3D newPos = pos;
-			for (posOffset = 0; posOffset<limit; posOffset += 2*PATHFIND_CELL_SIZE_F) {
-				if (isSkirmishAI()) {
-					posOffset += 2*PATHFIND_CELL_SIZE_F;
-				}
-				Real offset = posOffset/2;
-				Real xPos, yPos;
-				yPos = pos.y-offset;
-				for (xPos = pos.x-offset; xPos <= pos.x+offset; xPos+=PATHFIND_CELL_SIZE_F) {
-					if (isSkirmishAI()) xPos += PATHFIND_CELL_SIZE_F;
-					newPos.x = xPos;
-					newPos.y = yPos;
-					valid = TheBuildAssistant->isLocationLegalToBuild( &newPos, bldgPlan, angle,
-																							 BuildAssistant::CLEAR_PATH |
-																							 BuildAssistant::TERRAIN_RESTRICTIONS |
-																							 BuildAssistant::NO_OBJECT_OVERLAP,
-																							 dozer, m_player ) == LBC_OK;
+			const auto isLegal = [&]( const Coord3D &where ) -> Bool {
+				return (!stayOnBaseLevel || isOnBaseLevel( &where )) &&
+					TheBuildAssistant->isLocationLegalToBuild( &where, bldgPlan, angle,
+						BuildAssistant::CLEAR_PATH | BuildAssistant::TERRAIN_RESTRICTIONS | BuildAssistant::NO_OBJECT_OVERLAP,
+						dozer, m_player ) == LBC_OK;
+			};
+			do {
+				for (posOffset = 0; posOffset<limit; posOffset += 2*PATHFIND_CELL_SIZE_F) {
+					if (isSkirmishAI()) {
+						posOffset += 2*PATHFIND_CELL_SIZE_F;
+					}
+					Real offset = posOffset/2;
+					Real xPos, yPos;
+					yPos = pos.y-offset;
+					for (xPos = pos.x-offset; xPos <= pos.x+offset; xPos+=PATHFIND_CELL_SIZE_F) {
+						if (isSkirmishAI()) xPos += PATHFIND_CELL_SIZE_F;
+						newPos.x = xPos;
+						newPos.y = yPos;
+						valid = isLegal( newPos );
+						if (valid) break;
+						newPos.y = yPos+posOffset;
+						valid = isLegal( newPos );
+						if (valid) break;
+					}
 					if (valid) break;
-					newPos.y = yPos+posOffset;
-					valid = TheBuildAssistant->isLocationLegalToBuild( &newPos, bldgPlan, angle,
-																							 BuildAssistant::CLEAR_PATH |
-																							 BuildAssistant::TERRAIN_RESTRICTIONS |
-																							 BuildAssistant::NO_OBJECT_OVERLAP,
-																							 dozer, m_player ) == LBC_OK;
-				}
-				if (valid) break;
-				xPos = pos.x-offset;
-				for (yPos = pos.y-offset; yPos <= pos.y+offset; yPos+=PATHFIND_CELL_SIZE_F) {
-					if (isSkirmishAI()) yPos += PATHFIND_CELL_SIZE_F;
-					newPos.x = xPos;
-					newPos.y = yPos;
-					valid = TheBuildAssistant->isLocationLegalToBuild( &newPos, bldgPlan, angle,
-																							 BuildAssistant::CLEAR_PATH |
-																							 BuildAssistant::TERRAIN_RESTRICTIONS |
-																							 BuildAssistant::NO_OBJECT_OVERLAP,
-																							 dozer, m_player ) == LBC_OK;
+					xPos = pos.x-offset;
+					for (yPos = pos.y-offset; yPos <= pos.y+offset; yPos+=PATHFIND_CELL_SIZE_F) {
+						if (isSkirmishAI()) yPos += PATHFIND_CELL_SIZE_F;
+						newPos.x = xPos;
+						newPos.y = yPos;
+						valid = isLegal( newPos );
+						if (valid) break;
+						newPos.x = xPos+posOffset;
+						valid = isLegal( newPos );
+						if (valid) break;
+					}
 					if (valid) break;
-					newPos.x = xPos+posOffset;
-					valid = TheBuildAssistant->isLocationLegalToBuild( &newPos, bldgPlan, angle,
-																							 BuildAssistant::CLEAR_PATH |
-																							 BuildAssistant::TERRAIN_RESTRICTIONS |
-																							 BuildAssistant::NO_OBJECT_OVERLAP,
-																							 dozer, m_player ) == LBC_OK;
 				}
-				if (valid) break;
-			}
+				if (valid || !stayOnBaseLevel)
+					break;
+				stayOnBaseLevel = false;	// The base is full.
+			} while (true);
 			if (valid) pos = newPos;
 			if (!valid) {
 				valid = TheBuildAssistant->isLocationLegalToBuild( &pos, bldgPlan, angle,
@@ -4371,6 +4373,15 @@ static Bool maverickStartPositionLoc( Int startNdx, Coord3D *pos )
 
 	*pos = *way->getLocation();
 	return TRUE;
+}
+
+Bool AIPlayer::isOnBaseLevel( const Coord3D *pos ) const
+{
+	Coord3D start;
+	if( !maverickStartPositionLoc( m_player->getMpStartIndex(), &start ) )
+		start = m_baseCenter;
+	const Real MAX_HEIGHT_DIFFERENCE = 25.0f;
+	return WWMath::Fabs( TheTerrainLogic->getGroundHeight( pos->x, pos->y ) - TheTerrainLogic->getGroundHeight( start.x, start.y ) ) <= MAX_HEIGHT_DIFFERENCE;
 }
 
 // The map marks the base of each start position with two areas.

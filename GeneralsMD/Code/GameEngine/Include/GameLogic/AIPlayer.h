@@ -207,6 +207,7 @@ public:
 	Bool isSupplySourceOfAlly( const Object *supplySource ) const;
 	/// Is this place clearly closer to an enemy than to our team?
 	Bool isCloserToEnemy( const Coord3D *pos ) const;
+	Bool isOnBaseLevel( const Coord3D *pos ) const; ///< Bases can be on a plateau or in a valley.
 	/// Is there no supply center left with supplies to collect?
 	Bool isOutOfSupplies() const;
 	/// Without income, the next supply center comes before new units.

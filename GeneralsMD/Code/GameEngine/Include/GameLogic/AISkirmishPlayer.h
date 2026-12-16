@@ -98,6 +98,9 @@ protected:
 
 protected:
 	void adjustBuildList(BuildListInfo *list);
+	Bool findBaseEntrance(Player *enemy, Coord3D *entrance, Coord3D *outside) const;	///< Where the ground units of this enemy enter the base.
+	Int countBaseDefensesNear(const Coord3D *pos, Real radius) const;
+	Bool buildBaseDefenseAtEntrance(const ThingTemplate *defense);
 	Int getMyEnemyPlayerIndex();
 	void acquireEnemy();
 	void doSurrender();

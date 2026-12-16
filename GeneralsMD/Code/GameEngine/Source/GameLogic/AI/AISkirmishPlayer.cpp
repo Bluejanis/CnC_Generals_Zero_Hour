@@ -28,6 +28,8 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#include <algorithm>
+#include <vector>
 
 #include "Common/GameMemory.h"
 #include "Common/GlobalData.h"
@@ -112,6 +114,9 @@ void AISkirmishPlayer::processBaseBuilding()
 		BuildListInfo	*powerInfo = nullptr;
 		Bool isUnderPowered = !m_player->getEnergy()->hasSufficientPower();
 		Bool powerUnderConstruction = false;
+		// GeneralsX @tweak Bluejanis 16/12/2026 The scripts want barracks first, but the supply center has to wait for the first power plant.
+		const Bool needsFirstPowerPlant = !TheGameLogic->isInSinglePlayerGame() &&
+			m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_FS_POWER), KINDOFMASK_NONE) == 0;
 		for( BuildListInfo *info = m_player->getBuildList(); info; info = info->getNext() )
 		{
 			AsciiString name = info->getTemplateName();
@@ -216,7 +221,7 @@ void AISkirmishPlayer::processBaseBuilding()
 			}
 			if (curPlan->isKindOf(KINDOF_FS_POWER)) {
 				if (powerPlan==nullptr && !curPlan->isKindOf(KINDOF_CASH_GENERATOR)) {
-					if (isUnderPowered || info->isAutomaticBuild()) {
+					if (isUnderPowered || info->isAutomaticBuild() || needsFirstPowerPlant) {
 						powerPlan = curPlan;
 						powerInfo = info;
 					}
@@ -251,7 +256,8 @@ void AISkirmishPlayer::processBaseBuilding()
 			}
 		}
 		if (powerInfo && powerPlan && !powerPlan->isEquivalentTo(bldgPlan)) {
-			if (!powerUnderConstruction) {
+			const Bool isCommandCenterFirst = needsFirstPowerPlant && bldgPlan && bldgPlan->isKindOf(KINDOF_COMMANDCENTER);
+			if (!powerUnderConstruction && !isCommandCenterFirst) {
 				bldgPlan = powerPlan;
 				bldgInfo = powerInfo;
 				DEBUG_LOG(("Forcing build of power plant."));
@@ -419,7 +425,12 @@ Bool AISkirmishPlayer::selectTeamToBuild()
 	*/
 void AISkirmishPlayer::buildSpecificAIBuilding(const AsciiString &thingName)
 {
-	//
+	// processBaseBuilding starts the first power plant without waiting for this request. A second one would only delay the supply center.
+	const ThingTemplate *requested = TheThingFactory->findTemplate(thingName);
+	if (requested && requested->isKindOf(KINDOF_FS_POWER) && !TheGameLogic->isInSinglePlayerGame() && m_player->getEnergy()->getConsumption() == 0 &&
+			m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_FS_POWER), KINDOFMASK_NONE) > 0) {
+		return;
+	}
 	Bool found = false;
 	Bool foundUnbuilt = false;
 	for( BuildListInfo *info = m_player->getBuildList(); info; info = info->getNext() )
@@ -602,6 +613,115 @@ void AISkirmishPlayer::buildAIBaseDefense(Bool flank)
 	}
 }
 
+// GeneralsX @feature Bluejanis 16/12/2026 Many maps have no path waypoints for the AI, and those never point to the closest enemy.
+Bool AISkirmishPlayer::findBaseEntrance(Player *enemy, Coord3D *entrance, Coord3D *outside) const
+{
+	AsciiString name;
+	name.format("Player_%d_Start", enemy->getMpStartIndex()+1);
+	const Waypoint *enemyStart = TheTerrainLogic->getWaypointByName(name);
+	if (enemyStart == nullptr)
+		return FALSE;
+
+	const Int PATH_DIAMETER = 3;
+	std::vector<Coord3D> points;
+	Path *path = TheAI->pathfinder()->findGroundPath(enemyStart->getLocation(), &m_baseCenter, PATH_DIAMETER, false);
+	if (path) {
+		for (PathNode *node = path->getFirstNode(); node; node = node->getNext())
+			points.push_back(*node->getPosition());
+		deleteInstance(path);
+	} else {
+		points.push_back(*enemyStart->getLocation());
+	}
+	points.push_back(m_baseCenter);
+
+	const Real maxDistance = m_baseRadius + TheAI->getAiData()->m_skirmishBaseDefenseExtraDistance;
+	*outside = points.front();
+	for (size_t i = 1; i < points.size(); ++i) {
+		const Coord3D &from = points[i-1];
+		Coord2D step;
+		step.x = points[i].x - from.x;
+		step.y = points[i].y - from.y;
+		const Int count = REAL_TO_INT_CEIL(step.length()/(2*PATHFIND_CELL_SIZE_F));
+		for (Int k = 0; k < count; ++k) {
+			Coord3D pos = from;
+			pos.x += step.x*k/count;
+			pos.y += step.y*k/count;
+			if (sqr(pos.x-m_baseCenter.x) + sqr(pos.y-m_baseCenter.y) <= sqr(maxDistance) && isOnBaseLevel(&pos)) {
+				*entrance = pos;
+				return TRUE;
+			}
+			*outside = pos;
+		}
+	}
+	return FALSE;
+}
+
+Int AISkirmishPlayer::countBaseDefensesNear(const Coord3D *pos, Real radius) const
+{
+	Int count = 0;
+	for (BuildListInfo *info = m_player->getBuildList(); info; info = info->getNext()) {
+		const ThingTemplate *tTemplate = TheThingFactory->findTemplate(info->getTemplateName());
+		const Bool isWanted = info->isPriorityBuild() && info->isBuildable();
+		if (tTemplate && tTemplate->isKindOf(KINDOF_FS_BASE_DEFENSE) && (isWanted || TheGameLogic->findObjectByID(info->getObjectID())) &&
+				sqr(info->getLocation()->x-pos->x) + sqr(info->getLocation()->y-pos->y) <= sqr(radius))
+			++count;
+	}
+	return count;
+}
+
+Bool AISkirmishPlayer::buildBaseDefenseAtEntrance(const ThingTemplate *defense)
+{
+	if (TheGameLogic->isInSinglePlayerGame() || !m_baseCenterSet)
+		return FALSE;
+
+	std::vector<std::pair<Real, Player *>> enemies;
+	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i) {
+		Player *player = ThePlayerList->getNthPlayer(i);
+		AsciiString name;
+		name.format("Player_%d_Start", player->getMpStartIndex()+1);
+		const Waypoint *start = TheTerrainLogic->getWaypointByName(name);
+		if (start && player->isPlayerActive() && m_player->getRelationship(player->getDefaultTeam()) == ENEMIES)
+			enemies.push_back(std::make_pair((Real)WWMath::Sqrt(sqr(start->getLocation()->x-m_baseCenter.x) + sqr(start->getLocation()->y-m_baseCenter.y)), player));
+	}
+	std::sort(enemies.begin(), enemies.end(), [](const std::pair<Real, Player *> &a, const std::pair<Real, Player *> &b) {
+		return a.first != b.first ? a.first < b.first : a.second->getPlayerIndex() < b.second->getPlayerIndex();
+	});
+
+	const Int DEFENSES_PER_ENTRANCE = 3;
+	const Real COVERED_RADIUS = 250.0f;
+	const Real angle = defense->getPlacementViewAngle();
+	const Real radius = defense->getTemplateGeometryInfo().getBoundingCircleRadius();
+	for (size_t i = 0; i < enemies.size() && enemies[i].first <= enemies[0].first*1.4f; ++i) {
+		Coord3D entrance, outside;
+		if (!findBaseEntrance(enemies[i].second, &entrance, &outside) || countBaseDefensesNear(&entrance, COVERED_RADIUS) >= DEFENSES_PER_ENTRANCE)
+			continue;
+
+		Coord2D inward;
+		inward.x = entrance.x - outside.x;
+		inward.y = entrance.y - outside.y;
+		inward.normalize();
+		// Next to the way and a bit behind the entrance, so that the own units still get through.
+		for (Real side = radius + 4*PATHFIND_CELL_SIZE_F; side <= COVERED_RADIUS*0.8f; side += 2*PATHFIND_CELL_SIZE_F) {
+			for (Int k = 0; k < 6; ++k) {
+				const Real behind = (k/2)*(radius + 2*PATHFIND_CELL_SIZE_F);
+				const Real across = (k&1) ? -side : side;
+				Coord3D pos = entrance;
+				pos.x += inward.x*behind - inward.y*across;
+				pos.y += inward.y*behind + inward.x*across;
+				if (!isOnBaseLevel(&pos) || TheBuildAssistant->isLocationLegalToBuild(&pos, defense, angle,
+						BuildAssistant::TERRAIN_RESTRICTIONS|BuildAssistant::NO_OBJECT_OVERLAP, nullptr, m_player) != LBC_OK)
+					continue;
+				TheTerrainVisual->removeAllBibs();
+				pos.z = 0;
+				m_player->addToPriorityBuildList(defense->getName(), &pos, angle);
+				return TRUE;
+			}
+		}
+		TheTerrainVisual->removeAllBibs();
+	}
+	return FALSE;
+}
+
 /**
 	Build base defense structures on the front or flank of the base.
 	Base defenses are placed as follows:
@@ -629,6 +749,17 @@ void AISkirmishPlayer::buildAIBaseDefenseStructure(const AsciiString &thingName,
 	const ThingTemplate *tTemplate = TheThingFactory->findTemplate(thingName);
 	if (tTemplate==nullptr) {
 		DEBUG_CRASH(("Couldn't find base defense structure '%s' for side %s", thingName.str(), m_player->getSide().str()));
+		return;
+	}
+	// Without path waypoints there were no flank defenses. They may not delay the economy at the start of a match.
+	if (flank && TheGameLogic->getFrame() < 3*60*LOGICFRAMES_PER_SECOND) {
+		AsciiString pathLabel;
+		pathLabel.format("%s%d", (m_curFlankBaseDefense&1) ? SKIRMISH_FLANK : SKIRMISH_BACKDOOR, m_player->getMpStartIndex()+1);
+		if (TheTerrainLogic->getClosestWaypointOnPath(&m_baseCenter, pathLabel) == nullptr) {
+			return;
+		}
+	}
+	if (buildBaseDefenseAtEntrance(tTemplate)) {
 		return;
 	}
 	do {
@@ -720,8 +851,24 @@ void AISkirmishPlayer::buildAIBaseDefenseStructure(const AsciiString &thingName,
 		/* See if we can build there. */
 		Bool canBuild;
 		Real placeAngle = tTemplate->getPlacementViewAngle();
-		canBuild = LBC_OK == TheBuildAssistant->isLocationLegalToBuild(&buildPos, tTemplate, placeAngle,
-			BuildAssistant::TERRAIN_RESTRICTIONS|BuildAssistant::NO_OBJECT_OVERLAP, nullptr, m_player);
+		const auto isLegal = [&](const Coord3D &pos) -> Bool {
+			return LBC_OK == TheBuildAssistant->isLocationLegalToBuild(&pos, tTemplate, placeAngle,
+				BuildAssistant::TERRAIN_RESTRICTIONS|BuildAssistant::NO_OBJECT_OVERLAP, nullptr, m_player);
+		};
+		canBuild = isLegal(buildPos);
+		// GeneralsX @bugfix Bluejanis 16/12/2026 Around a small base, this circle is down in the open.
+		if (!TheGameLogic->isInSinglePlayerGame() && !isOnBaseLevel(&buildPos)) {
+			for (Real scale = 0.9f; scale > 0.35f; scale -= 0.1f) {
+				Coord3D closerPos = m_baseCenter;
+				closerPos.x += (buildPos.x - m_baseCenter.x)*scale;
+				closerPos.y += (buildPos.y - m_baseCenter.y)*scale;
+				if (isOnBaseLevel(&closerPos) && isLegal(closerPos)) {
+					buildPos = closerPos;
+					canBuild = true;
+					break;
+				}
+			}
+		}
 		TheTerrainVisual->removeAllBibs();	// isLocationLegalToBuild adds bib feedback, turn it off.  jba.
 		if (flank) {
 			m_curFlankBaseDefense++;
