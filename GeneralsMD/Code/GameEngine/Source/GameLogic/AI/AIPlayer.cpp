@@ -827,6 +827,9 @@ void AIPlayer::processBaseBuilding()
 				{
 
 
+					if (TheGameLogic->isNoRushEconomyPhase() && bldgPlan->isKindOf(KINDOF_FS_BASE_DEFENSE))
+						continue;
+
 #ifdef USE_DOZER
 					// dozer-construct the building
 					bldg = buildStructureWithDozer(bldgPlan, info);
@@ -1058,6 +1061,8 @@ public:
 Bool AIPlayer::isLocationSafe(const Coord3D *pos, const ThingTemplate *tthing )
 {
 	if (tthing == nullptr) return 0;
+	if (TheGameLogic->isNoRushBase(m_player, *pos))
+		return TRUE;
 
 	// See if we have enemies.
 	Real radius = TheAI->getAiData()->m_supplyCenterSafeRadius;
@@ -1686,6 +1691,25 @@ Bool AIPlayer::isPossibleToBuildTeam( TeamPrototype *proto, Bool requireIdleFact
 // ------------------------------------------------------------------------------------------------
 Bool AIPlayer::isAGoodIdeaToBuildTeam( TeamPrototype *proto )
 {
+	if (TheGameLogic->isNoRushEconomyPhase())
+	{
+		const TeamTemplateInfo *plan = proto->getTemplateInfo();
+		for (Int i = 0; i < plan->m_numUnitsInfo; ++i)
+		{
+			const ThingTemplate *unit = TheThingFactory->findTemplate(plan->m_unitsInfo[i].unitThingName);
+			if (!unit || !unit->isKindOf(KINDOF_CAN_ATTACK) || unit->isKindOf(KINDOF_DOZER) ||
+				unit->isKindOf(KINDOF_HARVESTER))
+				continue;
+
+			const auto combat = MAKE_KINDOF_MASK(KINDOF_CAN_ATTACK);
+			auto support = MAKE_KINDOF_MASK(KINDOF_STRUCTURE);
+			support.set(KINDOF_DOZER);
+			support.set(KINDOF_HARVESTER);
+			if (m_player->countObjects(combat, support) >= 4)
+				return FALSE;
+			break;
+		}
+	}
 	// Check condition.
 	if (!proto->evaluateProductionCondition()) {
 		return false;
@@ -3474,7 +3498,8 @@ void AIPlayer::update()
 {
 	//USE_PERF_TIMER(AIPlayer_update)
 
-	if (isRushAI())
+	const Bool noRushMatch = TheGameLogic->getNoRushMinutes() != 0;
+	if (isRushAI() && !noRushMatch)
 		doRushOpening();
 
 	doBaseBuilding();		// See if it's time to build another building.
@@ -3489,11 +3514,15 @@ void AIPlayer::update()
 
 	updateBridgeRepair(); // Handle any bridge repairs.
 
-	if (isMaverickAI())
+	if (isMaverickAI() || noRushMatch)
 	{
 		doScouting();
-		if (!isRushAI() || TheGameLogic->getFrame() >= 150u*LOGICFRAMES_PER_SECOND)
+		if (!isRushAI() || noRushMatch || TheGameLogic->getFrame() >= 150u*LOGICFRAMES_PER_SECOND)
 			doAdaptiveEconomy();
+	}
+
+	if (isMaverickAI())
+	{
 		doTactics();
 		doRetreats();
 		doCapture();
@@ -5212,7 +5241,8 @@ static Bool maverickIsSafeHub( const Object *hub, const AIInfluenceMap &influenc
 void AIPlayer::investInSecondaryIncome()
 {
 	const UnsignedInt minute = TheGameLogic->getFrame() / (60u * LOGICFRAMES_PER_SECOND);
-	if (minute < 4 || !m_baseCenterSet || TheGameLogic->isInSinglePlayerGame())
+	const UnsignedInt firstIncomeMinute = TheGameLogic->isNoRushActive() ? 2u : 4u;
+	if (minute < firstIncomeMinute || !m_baseCenterSet || TheGameLogic->isInSinglePlayerGame())
 		return;
 
 	// A production exit or an evacuation can leave a hacker idle.
@@ -5228,7 +5258,7 @@ void AIPlayer::investInSecondaryIncome()
 	};
 	const Int incomeStructures = m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_FS_BLACK_MARKET), KINDOFMASK_NONE) +
 		m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_FS_SUPPLY_DROPZONE), KINDOFMASK_NONE);
-	const Int target = minute >= 12 ? 5 : 1 + Int(minute - 4) / 2;
+	const Int target = min(5, 1 + static_cast<Int>(minute - firstIncomeMinute) / 2);
 	const UnsignedInt cash = m_player->getMoney()->countMoney();
 	// Once existing sources run dry, spend available funds on renewable income.
 	const UnsignedInt reserve = isOutOfSupplies() ? 0 : 500;
@@ -5291,6 +5321,8 @@ void AIPlayer::doAdaptiveEconomy()
 		return;
 
 	investInSecondaryIncome();
+	if (TheGameLogic->isNoRushEconomyPhase())
+		return;
 
 	// GeneralsX @feature fbraz3 01/12/2026 Actively build China Speaker/Propaganda Towers near production/choke hubs
 	if( m_baseCenterSet && m_player->getMoney()->countMoney() >= 800 )
@@ -5578,6 +5610,26 @@ void AIPlayer::doAdaptiveEconomy()
 		if( unprotectedSupply != nullptr )
 		{
 			const ThingTemplate *defTmpl = nullptr;
+			// Use scouted aircraft or a disclosed Air Force general when choosing defenses.
+			Bool expectsAircraft = TheGameLogic->isNoRushActive() && rushHasKnownOpponent("AmericaAirForceGeneral");
+			Int knownArmor = 0;
+			Int knownInfantry = 0;
+			if (TheGameLogic->isNoRushActive())
+			{
+				for (const Object *enemy = TheGameLogic->getFirstObject(); enemy; enemy = enemy->getNextObject())
+				{
+					if (enemy->isEffectivelyDead() || !enemy->isKindOf(KINDOF_CAN_ATTACK) ||
+						m_player->getRelationship(enemy->getTeam()) != ENEMIES ||
+						!maverickKnowsAbout(enemy, m_player->getPlayerIndex()))
+						continue;
+					if (enemy->isKindOf(KINDOF_AIRCRAFT))
+						expectsAircraft = TRUE;
+					else if (enemy->isKindOf(KINDOF_VEHICLE))
+						++knownArmor;
+					else if (enemy->isKindOf(KINDOF_INFANTRY))
+						++knownInfantry;
+				}
+			}
 			Int defPrio = 0;
 			for( const ThingTemplate *t = TheThingFactory->firstTemplate(); t; t = t->friend_getNextTemplate() )
 			{
@@ -5590,6 +5642,15 @@ void AIPlayer::doAdaptiveEconomy()
 					prio = 3;
 				else if( t->isKindOf( KINDOF_FS_BASE_DEFENSE ) && t->isKindOf( KINDOF_CAN_ATTACK ) )
 					prio = (maverickTemplateCanAttackAir( t ) || maverickTemplateHasContain( t )) ? 2 : 1;
+				if (prio > 0)
+				{
+					if (expectsAircraft && maverickTemplateCanAttackAir(t))
+						prio += 3;
+					if (knownArmor > knownInfantry && maverickTemplatePreferredAgainst(t, KINDOF_VEHICLE))
+						prio += 2;
+					if (knownInfantry > knownArmor && maverickTemplatePreferredAgainst(t, KINDOF_INFANTRY))
+						prio += 2;
+				}
 				if( prio > defPrio )
 				{
 					defPrio = prio;
@@ -7329,7 +7390,7 @@ void AIPlayer::doTactics()
 	const Bool rushOpening = isRushAI() && now < 180u*LOGICFRAMES_PER_SECOND;
 	const UnsignedInt waveStart = (rushOpening ? 42u : 90u)*LOGICFRAMES_PER_SECOND;
 	const UnsignedInt waveDelay = (rushOpening ? 20u : 75u)*LOGICFRAMES_PER_SECOND;
-	if( !defendingHome && now >= waveStart &&
+	if( !TheGameLogic->isNoRushActive() && !defendingHome && now >= waveStart &&
 		(m_maverickLastRushFrame == 0 || now - m_maverickLastRushFrame >= waveDelay) )
 	{
 		Coord3D rushTarget;

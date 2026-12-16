@@ -122,6 +122,7 @@ int GeneralsXBrowserShouldHoldMatch(void);
 #include "GameLogic/Module/OpenContain.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/PolygonTrigger.h"
+#include "GameLogic/TerrainLogic.h"
 #include "GameLogic/ScriptActions.h"
 #include "GameLogic/ScriptConditions.h"
 #include "GameLogic/ScriptEngine.h"
@@ -1214,6 +1215,73 @@ void GameLogic::setGameMode( GameMode mode )
 /** Entry point for starting a new game, the engine is already in clean state at this
 	* point and ready to load up with all the data */
 // ------------------------------------------------------------------------------------------------
+// GeneralsX @feature Codex 16/12/2026 Apply starting-base protection in simulation time.
+UnsignedInt GameLogic::getNoRushEndFrame() const
+{
+	return m_noRushMinutes * 60u * LOGICFRAMES_PER_SECOND;
+}
+
+Bool GameLogic::isNoRushActive() const
+{
+	return m_noRushMinutes != 0 && m_frame < getNoRushEndFrame();
+}
+
+Bool GameLogic::isNoRushEconomyPhase() const
+{
+	const UnsignedInt preparationFrames = 60u * LOGICFRAMES_PER_SECOND;
+	return isNoRushActive() && m_frame + preparationFrames < getNoRushEndFrame();
+}
+
+Bool GameLogic::isNoRushProtected(const Object *target, const Player *attacker) const
+{
+	if (!isNoRushActive() || !target || !attacker || !attacker->isPlayableSide() ||
+		attacker->getRelationship(target->getTeam()) != ENEMIES)
+		return FALSE;
+
+	return isNoRushBase(target->getControllingPlayer(), *target->getPosition());
+}
+
+Bool GameLogic::isNoRushBase(Player *owner, const Coord3D &position) const
+{
+	if (!isNoRushActive() || !owner || !owner->isPlayableSide() || !TheTerrainLogic)
+		return FALSE;
+
+	const Int start = owner->getMpStartIndex();
+	if (start < 0 || start >= MAX_SLOTS)
+		return FALSE;
+
+	AsciiString name;
+	name.format("InnerPerimeter%d", start + 1);
+	if (const PolygonTrigger *inner = TheTerrainLogic->getTriggerAreaByName(name))
+	{
+		ICoord3D point = { REAL_TO_INT(position.x), REAL_TO_INT(position.y), 0 };
+		return inner->pointInTrigger(point);
+	}
+
+	// For maps without a marked base, leave at least half the space between starts open.
+	name.format("Player_%d_Start", start + 1);
+	const auto *waypoint = TheTerrainLogic->getWaypointByName(name);
+	if (!waypoint)
+		return FALSE;
+
+	const Coord3D &home = *waypoint->getLocation();
+	Real radiusSquared = sqr(220.0f);
+	for (Int other = 0; other < MAX_SLOTS; ++other)
+	{
+		if (other == start)
+			continue;
+		name.format("Player_%d_Start", other + 1);
+		const auto *otherWaypoint = TheTerrainLogic->getWaypointByName(name);
+		if (!otherWaypoint)
+			continue;
+		const Coord3D &location = *otherWaypoint->getLocation();
+		const Real limit = (sqr(home.x - location.x) + sqr(home.y - location.y)) * (1.0f / 16.0f);
+		if (limit < radiusSquared)
+			radiusSquared = limit;
+	}
+	return sqr(position.x - home.x) + sqr(position.y - home.y) <= radiusSquared;
+}
+
 void GameLogic::startNewGame( Bool loadingSaveGame )
 {
 	try
@@ -1441,6 +1509,7 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
   // game, we save the superweapon restrictions in GameLogic::xfer()
   if ( !loadingSaveGame )
   {
+    m_noRushMinutes = TheGameInfo ? TheGameInfo->getNoRushMinutes() : 0;
     if ( TheGameInfo )
     {
       m_superweaponRestriction = TheGameInfo->getSuperweaponRestriction();
@@ -5429,6 +5498,7 @@ void GameLogic::prepareLogicForObjectLoad()
 	* 9: Added m_rankPointsToAddAtGameStart, or else on a load game, your RestartGame button will forget your exp
   * 10: xfer m_superweaponRestriction
   * 11: TheSuperHackers @fix Save objects in reverse order so they load in correct order
+  * 12: Save the No Rush match duration.
 	*/
 // ------------------------------------------------------------------------------------------------
 void GameLogic::xfer( Xfer *xfer )
@@ -5436,11 +5506,12 @@ void GameLogic::xfer( Xfer *xfer )
 
 	// version
 #if RETAIL_COMPATIBLE_XFER_SAVE
-	const XferVersion currentVersion = 10;
+	const XferVersion legacyVersion = 10;
 #else
-	const XferVersion currentVersion = 11;
+	const XferVersion legacyVersion = 11;
 #endif
-	XferVersion version = currentVersion;
+	const XferVersion currentVersion = 12;
+	XferVersion version = m_noRushMinutes ? currentVersion : legacyVersion;
 	xfer->xferVersion( &version, currentVersion );
 
 	// logic frame number
@@ -5788,6 +5859,10 @@ void GameLogic::xfer( Xfer *xfer )
   {
     m_superweaponRestriction = 0;
   }
+  if (version >= 12)
+    xfer->xferUnsignedShort(&m_noRushMinutes);
+  else if (xfer->getXferMode() == XFER_LOAD)
+    m_noRushMinutes = 0;
 }
 
 // ------------------------------------------------------------------------------------------------

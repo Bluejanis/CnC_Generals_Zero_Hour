@@ -451,6 +451,7 @@ void MultiplayerSave::applySavedMatchToLobby(const GameInfo &savedGame)
 	}
 
 	networkGame.setSuperweaponRestriction(savedGame.getSuperweaponRestriction());
+	networkGame.setNoRushMinutes(savedGame.getNoRushMinutes());
 	networkGame.setStartingCash(savedGame.getStartingCash());
 
 	// The save was the map of the lobby. From now on the match needs its real map, for example for the next save.

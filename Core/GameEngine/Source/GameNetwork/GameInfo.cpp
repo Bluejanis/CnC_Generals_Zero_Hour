@@ -346,6 +346,7 @@ void GameInfo::reset()
 	m_mapCRC = 0;
 	m_mapSize = 0;
   m_superweaponRestriction = 0;
+  m_noRushMinutes = 0;
   m_startingCash = TheGlobalData->m_defaultStartingCash;
 
 	for (Int i=0; i<MAX_SLOTS; ++i)
@@ -729,6 +730,12 @@ void GameInfo::setSuperweaponRestriction( UnsignedShort restriction )
   m_superweaponRestriction = restriction;
 }
 
+void GameInfo::setNoRushMinutes(Int minutes)
+{
+  m_noRushMinutes = minutes >= 0 && minutes <= NO_RUSH_MAX_MINUTES &&
+    minutes % NO_RUSH_STEP_MINUTES == 0 ? static_cast<UnsignedShort>(minutes) : 0;
+}
+
 void GameInfo::setStartingCash( const Money & startingCash )
 {
   m_startingCash = startingCash;
@@ -1031,6 +1038,12 @@ static AsciiString buildGameInfoAsciiString(const GameInfo& game, const AsciiStr
 		game.getMapCRC(), game.getMapSize(), game.getSeed(), game.getCRCInterval(), game.getSuperweaponRestriction(),
 		game.getStartingCash().countMoney(), game.oldFactionsOnly() ? 'Y' : 'N' );
 #endif
+	if (game.getNoRushMinutes() != 0)
+	{
+		AsciiString noRush;
+		noRush.format("NR=%u;", game.getNoRushMinutes());
+		optionsString.concat(noRush);
+	}
 
 	//add player info for each slot
 	optionsString.concat(slotListID);
@@ -1210,6 +1223,7 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options, Int simulat
   Bool oldFactionsOnly = FALSE;
 	Int useStats = TRUE;
   Money startingCash = TheGlobalData->m_defaultStartingCash;
+  Int noRushMinutes = 0;
   UnsignedShort restriction = 0; // Always the default
 
 #if RTS_ZEROHOUR
@@ -1349,6 +1363,21 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options, Int simulat
       startingCash.init();
       startingCash.deposit( startingCashAmount, FALSE, FALSE );
       sawStartingCash = TRUE;
+    }
+    else if (key.compare("NR") == 0 )
+    {
+      noRushMinutes = -1;
+      for (Int minutes = GameInfo::NO_RUSH_STEP_MINUTES; minutes <= GameInfo::NO_RUSH_MAX_MINUTES;
+          minutes += GameInfo::NO_RUSH_STEP_MINUTES)
+      {
+        AsciiString choice;
+        choice.format("%d", minutes);
+        if (val == choice)
+        {
+          noRushMinutes = minutes;
+          break;
+        }
+      }
     }
     else if (key.compare("O") == 0 )
     {
@@ -1773,6 +1802,7 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options, Int simulat
 		game->setUseStats(useStats);
 		game->setSuperweaponRestriction(restriction);
 		game->setStartingCash(startingCash);
+		game->setNoRushMinutes(noRushMinutes);
 		game->setOldFactionsOnly(oldFactionsOnly);
 
 		return true;
@@ -1801,11 +1831,12 @@ void SkirmishGameInfo::crc( Xfer *xfer )
 void SkirmishGameInfo::xfer( Xfer *xfer )
 {
 #if RTS_GENERALS
-	const XferVersion currentVersion = 2;
+	const XferVersion legacyVersion = 2;
 #else
-	const XferVersion currentVersion = 4;
+	const XferVersion legacyVersion = 4;
 #endif
-	XferVersion version = currentVersion;
+	const XferVersion currentVersion = 5;
+	XferVersion version = m_noRushMinutes ? currentVersion : legacyVersion;
 	xfer->xferVersion( &version, currentVersion );
 
 
@@ -1902,6 +1933,10 @@ void SkirmishGameInfo::xfer( Xfer *xfer )
     m_startingCash = TheGlobalData->m_defaultStartingCash;
   }
 
+  if (version >= 5)
+    xfer->xferUnsignedShort(&m_noRushMinutes);
+  else if (xfer->getXferMode() == XFER_LOAD)
+    m_noRushMinutes = 0;
 }
 
 // ------------------------------------------------------------------------------------------------

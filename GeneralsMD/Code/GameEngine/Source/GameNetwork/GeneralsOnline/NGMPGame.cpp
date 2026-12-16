@@ -21,6 +21,7 @@
 #include "GameClient/View.h"
 #include "GameClient/InGameUI.h"
 #include <Lib/PathUtil.h>
+#include <cstring>
 
 void showNotificationBox( AsciiString nick, UnicodeString message);
 
@@ -152,6 +153,15 @@ void NGMPGame::SyncWithLobby(LobbyEntry& lobby)
 	setSeed(lobby.rng_seed);
 	setAllowObservers(lobby.allow_observers);
 	setHasPassword(lobby.passworded);
+	if (m_lobbyRulesLobbyID != lobby.lobbyID || m_hostUserID != lobby.owner)
+	{
+		const Bool negotiating = m_lobbyRulesLobbyID == lobby.lobbyID && m_lobbyRulesRevision != 0;
+		resetLobbyRules();
+		// A replacement host must synchronize Off with guests who saw the old host's rule.
+		if (negotiating && amIHost())
+			m_lobbyRulesRevision = 1;
+		m_lobbyRulesLobbyID = lobby.lobbyID;
+	}
 	m_hostUserID = lobby.owner;
 	setExeCRC(lobby.exe_crc);
 	setIniCRC(lobby.ini_crc);
@@ -227,6 +237,8 @@ void NGMPGame::UpdateSlotsFromCurrentLobby()
 				}
 
 				slot->setMapAvailability(pLobbyMember.has_map);
+				if (slot->m_userID != pLobbyMember.user_id)
+					m_lobbyRulesAcknowledgements.erase(pLobbyMember.user_id);
 				slot->m_userID = pLobbyMember.user_id;
 
 			}
@@ -242,6 +254,8 @@ void NGMPGame::UpdateSlotsFromCurrentLobby()
 			NGMPGameSlot* slot = (NGMPGameSlot*)getSlot(i);
 			if (slot)
 			{
+				m_lobbyRulesAcknowledgements.erase(slot->m_userID);
+				slot->m_userID = -1;
 				slot->setState((SlotState)pLobbyMember.m_SlotState);
 			}
 		}
@@ -284,11 +298,72 @@ Bool NGMPGame::hasSelectedMap() const
 	return map && (selectedCRC == 0 || map->m_CRC == selectedCRC);
 }
 
-void NGMPGame::handleLobbyTransferMessages()
+Int NGMPGame::getLobbyNoRushMinutes() const
+{
+	if (MultiplayerSave::hasSelectedSave(*this))
+	{
+		const MapMetaData *map = TheMapCache->findMap(getMap());
+		return map && map->m_savedMatch ? map->m_savedMatch->noRushMinutes : 0;
+	}
+	return getNoRushMinutes();
+}
+
+void NGMPGame::resetLobbyRules()
+{
+	m_lobbyRulesRevision = 0;
+	m_lastLobbyRulesMinutes = 0;
+	m_nextLobbyRulesSend = {};
+	m_lobbyRulesAcknowledgements.clear();
+	setNoRushMinutes(0);
+}
+
+Bool NGMPGame::hasLobbyRulesAgreement() const
+{
+	if (getLobbyNoRushMinutes() != m_lastLobbyRulesMinutes)
+		return FALSE;
+	if (m_lobbyRulesRevision == 0)
+		return TRUE;
+
+	const Int localSlot = getLocalSlotNum();
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		if (i == localSlot || !m_Slots[i].isHuman())
+			continue;
+		const auto ack = m_lobbyRulesAcknowledgements.find(m_Slots[i].m_userID);
+		if (ack == m_lobbyRulesAcknowledgements.end() || ack->second != m_lobbyRulesRevision)
+			return FALSE;
+	}
+	return TRUE;
+}
+
+// GeneralsX @feature Codex 16/12/2026 Negotiate the rule over the host's authenticated peer connection.
+Bool NGMPGame::updateLobbyMessages()
 {
 	NetworkMesh *mesh = NGMP_OnlineServicesManager::GetNetworkMesh();
-	if (mesh == nullptr)
-		return;
+	if (!mesh)
+		return FALSE;
+
+	const Bool isHost = amIHost();
+	const Int minutes = getLobbyNoRushMinutes();
+	if (isHost && minutes != m_lastLobbyRulesMinutes)
+	{
+		m_lastLobbyRulesMinutes = minutes;
+		++m_lobbyRulesRevision;
+		m_lobbyRulesAcknowledgements.clear();
+		m_nextLobbyRulesSend = {};
+	}
+	const auto now = std::chrono::steady_clock::now();
+	const Bool sendRules = isHost && m_lobbyRulesRevision != 0 && now >= m_nextLobbyRulesSend;
+	if (sendRules)
+		m_nextLobbyRulesSend = now + std::chrono::seconds(1);
+
+	// Wire format: one minute byte, four little-endian revision bytes, eight little-endian lobby ID bytes.
+	uint8_t rules[13] = { static_cast<uint8_t>(minutes) };
+	for (Int i = 0; i < 4; ++i)
+		rules[1 + i] = static_cast<uint8_t>(m_lobbyRulesRevision >> (8 * i));
+	for (Int i = 0; i < 8; ++i)
+		rules[5 + i] = static_cast<uint8_t>(static_cast<uint64_t>(m_lobbyRulesLobbyID) >> (8 * i));
+	Bool rulesChanged = FALSE;
 
 	std::lock_guard<std::recursive_mutex> lock(mesh->GetConnectionsMutex());
 	for (auto &connection : mesh->GetAllConnections())
@@ -296,6 +371,9 @@ void NGMPGame::handleLobbyTransferMessages()
 		Bool isPlayer = FALSE;
 		for (Int i = 0; i < MAX_SLOTS; ++i)
 			isPlayer = isPlayer || (m_Slots[i].isHuman() && m_Slots[i].m_userID == connection.first);
+
+		if (isPlayer && sendRules && m_lobbyRulesAcknowledgements.find(connection.first) == m_lobbyRulesAcknowledgements.end())
+			connection.second.SendPacket(ENetworkChannels::LobbyRules, rules, sizeof(rules));
 
 		SteamNetworkingMessage_t *messages[255] = {};
 		const int count = connection.second.Recv(messages);
@@ -305,9 +383,34 @@ void NGMPGame::handleLobbyTransferMessages()
 			const Int length = static_cast<Int>(messages[i]->m_cbSize);
 			if (isPlayer && length > 1 && data[0] == static_cast<uint8_t>(ENetworkChannels::LobbyTransfer))
 				m_lobbyTransfer.handleMessage(connection.first, data + 1, length - 1);
+			if (isPlayer && length == sizeof(rules) + 1 && data[0] == static_cast<uint8_t>(ENetworkChannels::LobbyRules))
+			{
+				const uint8_t *payload = data + 1;
+				if (isHost)
+				{
+					if (m_lobbyRulesRevision && std::memcmp(rules, payload, sizeof(rules)) == 0)
+						m_lobbyRulesAcknowledgements[connection.first] = m_lobbyRulesRevision;
+				}
+				else if (connection.first == m_hostUserID &&
+					std::memcmp(rules + 5, payload + 5, 8) == 0 &&
+					payload[0] <= NO_RUSH_MAX_MINUTES && payload[0] % NO_RUSH_STEP_MINUTES == 0)
+				{
+					uint32_t revision = 0;
+					for (Int j = 0; j < 4; ++j)
+						revision |= static_cast<uint32_t>(payload[1 + j]) << (8 * j);
+					if (revision && revision >= m_lobbyRulesRevision)
+					{
+						m_lobbyRulesRevision = revision;
+						rulesChanged = rulesChanged || getNoRushMinutes() != payload[0];
+						setNoRushMinutes(payload[0]);
+						connection.second.SendPacket(ENetworkChannels::LobbyRules, payload, sizeof(rules));
+					}
+				}
+			}
 			messages[i]->Release();
 		}
 	}
+	return rulesChanged;
 }
 
 Bool NGMPGame::updateLobbyTransfer(UnicodeString &message)
@@ -315,13 +418,18 @@ Bool NGMPGame::updateLobbyTransfer(UnicodeString &message)
 	const Int localSlotNum = getLocalSlotNum();
 
 	// From the start of the match on, the network of the game reads the messages of the connections.
-	if (localSlotNum < 0 || isGameInProgress() || !LobbyTransfer::isTransferable(getMap()))
+	if (localSlotNum < 0 || isGameInProgress())
 	{
 		m_lobbyTransfer.stop();
 		return FALSE;
 	}
 
-	handleLobbyTransferMessages();
+	const Bool rulesChanged = updateLobbyMessages();
+	if (!LobbyTransfer::isTransferable(getMap()))
+	{
+		m_lobbyTransfer.stop();
+		return rulesChanged;
+	}
 	updateMapAvailability();
 
 	const Bool isSavedMatch = MultiplayerSave::hasSelectedSave(*this);
@@ -361,23 +469,23 @@ Bool NGMPGame::updateLobbyTransfer(UnicodeString &message)
 				return UnicodeString::TheEmptyString;
 			});
 		}
-		return !message.isEmpty();
+		return rulesChanged || !message.isEmpty();
 	}
 
 	if (mapCRC == 0)
-		return FALSE;
+		return rulesChanged;
 
 	if (hasMap)
 	{
 		m_lobbyTransfer.confirm(mapCRC, m_hostUserID);
-		return FALSE;
+		return rulesChanged;
 	}
 	if (!isAllowed)
-		return FALSE;
+		return rulesChanged;
 
 	const LobbyTransfer::Event event = m_lobbyTransfer.receive(getMap(), mapCRC, m_hostUserID);
 	if (event == LobbyTransfer::EVENT_NONE)
-		return FALSE;
+		return rulesChanged;
 
 	message = LobbyTransfer::getEventText(event, getMap());
 	if (event == LobbyTransfer::EVENT_RECEIVED)
@@ -608,6 +716,9 @@ void NGMPGame::reset(void)
 	m_bCommittingOutcome = false;
 	m_lobbyTransfer.stop();
 	m_passwordHintShownForCRC = 0;
+	m_lobbyRulesLobbyID = -1;
+	m_hostUserID = -1;
+	resetLobbyRules();
 	GameInfo::reset();
 }
 

@@ -188,9 +188,12 @@ struct LANMessage
 		MSG_REQUEST_JOIN_60HZ,
 
 		MSG_LOBBY_TRANSFER,			///< Copies the selected map or save to the other players, see LobbyTransfer
+		MSG_REQUEST_JOIN_ZERO_HOUR_30HZ,
 	} messageType;
-#ifdef RTS_EXPERIMENTAL_60HZ_SIMULATION
+#if defined(RTS_EXPERIMENTAL_60HZ_SIMULATION)
 	static constexpr Type localJoinRequest = MSG_REQUEST_JOIN_60HZ;
+#elif RTS_ZEROHOUR
+	static constexpr Type localJoinRequest = MSG_REQUEST_JOIN_ZERO_HOUR_30HZ;
 #else
 	static constexpr Type localJoinRequest = MSG_REQUEST_JOIN;
 #endif
@@ -296,20 +299,22 @@ struct LANMessage
 		} LobbyTransfer;
 
 	};
-#ifdef RTS_EXPERIMENTAL_60HZ_SIMULATION
-	// The legacy packet prefix remains intact so older clients can discover the host and receive a join denial.
-#if RTS_ZEROHOUR
-	// GeneralsX @feature Captain97r 26/11/2026 Identify the edition and its deterministic simulation rules.
-	static constexpr uint32_t native60Profile = 0x5A483605;
+#if defined(RTS_EXPERIMENTAL_60HZ_SIMULATION) || RTS_ZEROHOUR
+	// Keep the legacy packet prefix so older clients can discover the host and receive a join denial.
+#if RTS_ZEROHOUR && defined(RTS_EXPERIMENTAL_60HZ_SIMULATION)
+	static constexpr uint32_t localSimulationProfile = 0x5A483606;
+#elif RTS_ZEROHOUR
+	// Zero Hour peers must understand No Rush before joining a 1.6.4 lobby.
+	static constexpr uint32_t localSimulationProfile = 0x5A483306;
 #else
-	static constexpr uint32_t native60Profile = 0x474E3604;
+	static constexpr uint32_t localSimulationProfile = 0x474E3604;
 #endif
 	uint32_t simulationProfile;
 #endif
 	Bool matchesSimulationProfile(Int length) const
 	{
-#ifdef RTS_EXPERIMENTAL_60HZ_SIMULATION
-		return length == sizeof(*this) && simulationProfile == native60Profile;
+#if defined(RTS_EXPERIMENTAL_60HZ_SIMULATION) || RTS_ZEROHOUR
+		return length == sizeof(*this) && simulationProfile == localSimulationProfile;
 #else
 		return length == sizeof(*this);
 #endif

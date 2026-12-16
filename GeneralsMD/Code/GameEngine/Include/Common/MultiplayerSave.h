@@ -58,6 +58,7 @@ struct MultiplayerSaveInfo
 	AsciiString mapName;					///< Portable name of the original map
 	UnicodeString description;
 	SaveDate date;
+	UnsignedShort noRushMinutes = 0;
 };
 
 class MultiplayerSave

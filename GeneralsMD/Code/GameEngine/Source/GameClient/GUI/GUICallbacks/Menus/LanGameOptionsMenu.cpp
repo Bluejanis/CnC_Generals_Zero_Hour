@@ -130,6 +130,7 @@ static GameWindow *textEntryChat = nullptr;
 static GameWindow *textEntryMapDisplay = nullptr;
 static GameWindow *checkboxLimitSuperweapons = nullptr;
 static GameWindow *comboBoxStartingCash = nullptr;
+static GameWindow *comboBoxNoRush = nullptr;
 static GameWindow *windowMap = nullptr;
 static GameWindow *staticLocalIP = nullptr;
 
@@ -737,6 +738,7 @@ void InitLanGameGadgets()
   comboBoxStartingCash = TheWindowManager->winGetWindowFromId( parentLanGameOptions, comboBoxStartingCashID );
   DEBUG_ASSERTCRASH(comboBoxStartingCash, ("Could not find the comboBoxStartingCash"));
 	PopulateStartingCashComboBox(comboBoxStartingCash, TheLAN->GetMyGame());
+	comboBoxNoRush = CreateNoRushComboBox(comboBoxStartingCash, NoRushPlacement::Beside, TheLAN->GetMyGame()->getNoRushMinutes());
 
 	Int localSlotNum = TheLAN->GetMyGame()->getLocalSlotNum();
 	DEBUG_ASSERTCRASH(localSlotNum >= 0, ("Bad slot number!"));
@@ -890,6 +892,7 @@ void DeinitLanGameGadgets()
 	textEntryMapDisplay = nullptr;
   checkboxLimitSuperweapons = nullptr;
   comboBoxStartingCash = nullptr;
+  comboBoxNoRush = nullptr;
 	if (windowMap)
 	{
 		windowMap->winSetUserData(nullptr);
@@ -1069,6 +1072,13 @@ void updateGameOptions()
 			LanPositionStartSpots();
 		GadgetStaticTextSetText(textEntryMapDisplay, mapDisplayName);
 
+    if (comboBoxNoRush)
+    {
+      const MapMetaData *map = TheMapCache->findMap(theGame->getMap());
+      const Int minutes = map && map->m_savedMatch ? map->m_savedMatch->noRushMinutes : theGame->getNoRushMinutes();
+      UpdateNoRushComboBox(comboBoxNoRush, minutes);
+      comboBoxNoRush->winEnable(theGame->amIHost() && !MultiplayerSave::hasSelectedSave(*theGame));
+    }
     GadgetCheckBoxSetChecked( checkboxLimitSuperweapons, theGame->getSuperweaponRestriction() != 0 );
 		Int itemCount = GadgetComboBoxGetLength(comboBoxStartingCash);
     Int index = 0;
@@ -1263,7 +1273,19 @@ WindowMsgHandledType LanGameOptionsMenuSystem( GameWindow *window, UnsignedInt m
 				Int controlID = control->winGetWindowId();
 				LANGameInfo *myGame = TheLAN->GetMyGame();
 
-        if ( controlID == comboBoxStartingCashID )
+        if (control == comboBoxNoRush)
+        {
+          const Int minutes = GetNoRushComboBoxMinutes(comboBoxNoRush);
+          if (myGame && myGame->amIHost() && !MultiplayerSave::hasSelectedSave(*myGame) &&
+              !s_isIniting && minutes >= 0 && minutes != myGame->getNoRushMinutes())
+          {
+            myGame->setNoRushMinutes(minutes);
+            myGame->resetAccepted();
+            TheLAN->RequestGameOptions(GenerateGameOptionsString(), TRUE);
+            lanUpdateSlotList();
+          }
+        }
+        else if ( controlID == comboBoxStartingCashID )
         {
           handleStartingCashSelection();
         }

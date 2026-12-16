@@ -1260,6 +1260,27 @@ void SpecialAbilityUpdate::triggerAbilityEffect()
   const SpecialPowerTemplate *spTemplate = data->m_specialPowerTemplate;
   Object *object = getObject();
 
+  if (TheGameLogic->isNoRushActive())
+  {
+    switch (spTemplate->getSpecialPowerType())
+    {
+      case SPECIAL_INFANTRY_CAPTURE_BUILDING:
+      case SPECIAL_BLACKLOTUS_CAPTURE_BUILDING:
+      case SPECIAL_HACKER_DISABLE_BUILDING:
+      case SPECIAL_BLACKLOTUS_DISABLE_VEHICLE_HACK:
+      case SPECIAL_BLACKLOTUS_STEAL_CASH_HACK:
+      case SPECIAL_TANKHUNTER_TNT_ATTACK:
+      case SPECIAL_TIMED_CHARGES:
+      case SPECIAL_BOOBY_TRAP:
+      case SPECIAL_REMOTE_CHARGES:
+        if (TheGameLogic->isNoRushProtected(TheGameLogic->findObjectByID(m_targetID), object->getControllingPlayer()))
+          return;
+        break;
+      default:
+        break;
+    }
+  }
+
   //Award experience to units for triggering the ability (optional and ini specified).
   //NOTE: Be aware of persistent abilities that call trigger over and over again!
   if( data->m_awardXPForTriggering )

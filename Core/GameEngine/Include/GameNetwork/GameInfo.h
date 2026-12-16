@@ -201,6 +201,11 @@ public:
 	inline void setUseStats( Int useStats );
 
   inline UnsignedShort getSuperweaponRestriction() const; ///< Get any optional limits on superweapons
+  // GeneralsX @feature Codex 16/12/2026 Host-selected starting-base protection.
+  static constexpr Int NO_RUSH_STEP_MINUTES = 5;
+  static constexpr Int NO_RUSH_MAX_MINUTES = 20;
+  void setNoRushMinutes(Int minutes);
+  UnsignedShort getNoRushMinutes() const { return m_noRushMinutes; }
   void setSuperweaponRestriction( UnsignedShort restriction ); ///< Set the optional limits on superweapons
   inline const Money & getStartingCash() const;
   void setStartingCash( const Money & startingCash );
@@ -260,6 +265,7 @@ protected:
 	Int m_useStats;
   Money         m_startingCash;
   UnsignedShort m_superweaponRestriction;
+  UnsignedShort m_noRushMinutes;
   Bool m_oldFactionsOnly; // Only USA, China, GLA -- not USA Air Force General, GLA Toxic General, et al
 };
 

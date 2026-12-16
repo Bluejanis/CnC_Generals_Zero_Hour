@@ -1514,6 +1514,9 @@ CanAttackResult Object::getAbleToAttackSpecificObject( AbleToAttackType t, const
 	//if (!isAbleToAttack())
 	//	return FALSE;
 
+	if (TheGameLogic->isNoRushProtected(target, getControllingPlayer()))
+		return ATTACKRESULT_NOT_POSSIBLE;
+
 	// Otherwise leave it up to our weapons.
 	return m_weaponSet.getAbleToAttackSpecificObject( t, this, target, commandSource, specificSlot );
 }
@@ -1522,6 +1525,8 @@ CanAttackResult Object::getAbleToAttackSpecificObject( AbleToAttackType t, const
 //Used for base defenses and otherwise stationary units to see if you can attack a position potentially out of range.
 CanAttackResult Object::getAbleToUseWeaponAgainstTarget( AbleToAttackType attackType, const Object *victim, const Coord3D *pos, CommandSourceType commandSource, WeaponSlotType specificSlot ) const
 {
+	if (TheGameLogic->isNoRushProtected(victim, getControllingPlayer()))
+		return ATTACKRESULT_NOT_POSSIBLE;
 	return m_weaponSet.getAbleToUseWeaponAgainstTarget( attackType, this, victim, pos, commandSource, specificSlot );
 }
 
@@ -1913,6 +1918,21 @@ ObjectShroudStatus Object::getShroudedStatus(Int playerIndex) const
 //-------------------------------------------------------------------------------------------------
 void Object::attemptDamage( DamageInfo *damageInfo )
 {
+	// Filter impacts here, including attack-ground splash, status damage and shockwaves.
+	if (TheGameLogic->isNoRushActive())
+	{
+		const Object *source = TheGameLogic->findObjectByID(damageInfo->in.m_sourceID);
+		const Player *attacker = source ? source->getControllingPlayer() : nullptr;
+		if (!attacker && damageInfo->in.m_sourcePlayerMask)
+			attacker = ThePlayerList->getPlayerFromMask(damageInfo->in.m_sourcePlayerMask);
+		if (TheGameLogic->isNoRushProtected(this, attacker))
+		{
+			damageInfo->out.m_actualDamageDealt = 0;
+			damageInfo->out.m_actualDamageClipped = 0;
+			damageInfo->out.m_noEffect = TRUE;
+			return;
+		}
+	}
 	BodyModuleInterface* body = getBodyModule();
 	if (body)
 		body->attemptDamage( damageInfo );
@@ -6346,6 +6366,9 @@ Bool Object::canProduceUpgrade( const UpgradeTemplate *upgrade )
 //=============================================================================
 void Object::defect( Team* newTeam, UnsignedInt detectionTime )
 {
+	if (newTeam && TheGameLogic->isNoRushProtected(this, newTeam->getControllingPlayer()))
+		return;
+
 	if ( isContained() ) //@todo (KRIS?) make contained units unselectable, until then... lorenzen
 	{
 		return;

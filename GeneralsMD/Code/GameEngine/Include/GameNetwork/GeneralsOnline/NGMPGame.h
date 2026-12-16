@@ -13,6 +13,7 @@
 #endif
 
 #include <chrono>
+#include <map>
 
 struct LobbyEntry;
 
@@ -87,7 +88,14 @@ private:
 	int64_t m_hostUserID = -1;
 	UnsignedInt m_passwordHintShownForCRC = 0;
 
-	void handleLobbyTransferMessages();
+	int64_t m_lobbyRulesLobbyID = -1;
+	uint32_t m_lobbyRulesRevision = 0;
+	Int m_lastLobbyRulesMinutes = 0;
+	std::chrono::steady_clock::time_point m_nextLobbyRulesSend;
+	std::map<int64_t, uint32_t> m_lobbyRulesAcknowledgements;
+
+	Bool updateLobbyMessages();
+	void resetLobbyRules();
 	void updateMapAvailability();
 	UnsignedInt getSelectedMapCRC() const;
 	Bool hasSelectedMap() const;
@@ -127,6 +135,8 @@ public:
 	// Copies the selected map or save to the players that do not have it. The menu of the lobby calls this in every update.
 	// Returns TRUE if the lobby changed. The message is for the chat window and can be empty.
 	Bool updateLobbyTransfer(UnicodeString &message);
+	Int getLobbyNoRushMinutes() const;
+	Bool hasLobbyRulesAgreement() const;
 	Bool isReceivingFile() const { return m_lobbyTransfer.isReceivingFile(); }
 
 	void cleanUpSlotPointers(void);

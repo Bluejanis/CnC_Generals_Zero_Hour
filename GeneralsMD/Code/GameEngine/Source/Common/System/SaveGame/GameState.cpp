@@ -328,15 +328,15 @@ protected:
 	virtual void crc( Xfer *xfer ) override { }
 	virtual void xfer( Xfer *xfer ) override
 	{
-		const XferVersion currentVersion = 1;
-		XferVersion version = currentVersion;
-		xfer->xferVersion(&version, currentVersion);
-
 		if (xfer->getXferMode() == XFER_SAVE)
 		{
 			GetGameLogicRandomState(m_randomState);
 			fillInfoFromMatch();
 		}
+
+		const XferVersion currentVersion = 2;
+		XferVersion version = m_info.noRushMinutes ? currentVersion : 1;
+		xfer->xferVersion(&version, currentVersion);
 
 		xfer->xferAsciiString(&m_info.mapName);
 		for (Int i = 0; i < MAX_SLOTS; ++i)
@@ -352,6 +352,10 @@ protected:
 		for (Int i = 0; i < ARRAY_SIZE(m_randomState.seed); ++i)
 			xfer->xferUnsignedInt(&m_randomState.seed[i]);
 		xfer->xferUnsignedInt(&m_randomState.baseSeed);
+		if (version >= 2)
+			xfer->xferUnsignedShort(&m_info.noRushMinutes);
+		else if (xfer->getXferMode() == XFER_LOAD)
+			m_info.noRushMinutes = 0;
 
 		const Bool isOnlyReadingInfo = BitIsSet(xfer->getOptions(), XO_NO_POST_PROCESSING);
 		if (isOnlyReadingInfo)
@@ -392,6 +396,7 @@ private:
 	{
 		const AsciiString &mapName = TheGlobalData->m_mapName;
 		const Bool isOriginalMap = !TheGameState->isInSaveDirectory(mapName);
+		m_info.noRushMinutes = TheGameLogic->getNoRushMinutes();
 		m_info.mapName = TheGameState->realMapPathToPortableMapPath(isOriginalMap ? mapName : TheGameState->getPristineMapName());
 
 		const GameMode gameMode = TheGameLogic->getGameMode();

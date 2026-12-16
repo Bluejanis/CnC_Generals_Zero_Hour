@@ -2,6 +2,13 @@ Unofficial GeneralsX Zero Hour build based on GeneralsX 1.5.0.
 
 All players need this release, otherwise matches with AI players go out of sync.
 
+## New in 1.6.4
+
+- Hosts can choose No Rush in Skirmish, LAN, and Generals Online custom lobbies. The choices are Off, 5m, 10m, 15m, and 20m.
+- While the countdown runs, hostile attacks and captures against a player's units and buildings in their starting base are blocked. You can scout enemy bases and fight in neutral territory. Scouts inside an enemy base can be attacked by that base's defenders.
+- AI armies prioritize supplies and renewable income, then prepare defenses in the final minute based on their scouting. They keep their Command Centers for the whole match.
+- Online guests confirm the host's rule before the match can start. Both sides of a LAN match use the 1.6.4 build. Players can still use their 1.6.1 installations together for a 1.6.1 match.
+
 ## New in 1.6.3
 
 - Added Rush AI as a selectable opponent. Its openings use both armies when the opponent faction is known.

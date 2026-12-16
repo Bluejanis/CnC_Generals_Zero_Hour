@@ -217,6 +217,9 @@ static GameWindow *windowMap = nullptr;
 static GameWindow *checkBoxUseStats = nullptr;
 static GameWindow *checkBoxLimitSuperweapons = nullptr;
 static GameWindow *comboBoxStartingCash = nullptr;
+#if defined(SAGE_USE_NGMP)
+static GameWindow *comboBoxNoRush = nullptr;
+#endif
 static GameWindow *checkBoxLimitArmies = nullptr;
 
 static GameWindow *comboBoxPlayer[MAX_SLOTS] = {0};
@@ -1021,6 +1024,14 @@ static void StartPressed()
 			return;
 		}
 
+		if (TheNGMPGame->amIHost() && !TheNGMPGame->hasLobbyRulesAgreement())
+		{
+			const UnicodeString message = TheGameText->FETCH_OR_SUBSTITUTE("GUI:NoRushAwaitingPlayers",
+				L"Waiting for all players to confirm the No Rush setting. Use GeneralsX 1.6.4 or later.");
+			GadgetListBoxAddEntryText(listboxGameSetupChat, message, GameSpyColor[GSCOLOR_DEFAULT], -1, -1);
+			return;
+		}
+
 		// Check for too few players
 		if (!isSavedMatch && playerCount < TheGlobalData->m_netMinPlayers)
 		{
@@ -1250,6 +1261,11 @@ void WOLDisplayGameOptions()
 	if (!parentWOLGameSetup || !TheNGMPGame)
 		return;
 	NGMPGame *theGame = TheNGMPGame;
+	if (comboBoxNoRush)
+	{
+		UpdateNoRushComboBox(comboBoxNoRush, theGame->getLobbyNoRushMinutes());
+		comboBoxNoRush->winEnable(theGame->amIHost() && !MultiplayerSave::hasSelectedSave(*theGame));
+	}
 #else
 	GameSpyStagingRoom *theGame = TheGameSpyInfo->getCurrentStagingRoom();
 	if (!parentWOLGameSetup || !theGame)
@@ -1453,6 +1469,16 @@ void InitWOLGameGadgets()
   comboBoxStartingCash = TheWindowManager->winGetWindowFromId( parentWOLGameSetup, comboBoxStartingCashID );
   DEBUG_ASSERTCRASH(windowMap, ("Could not find the GameSpyGameOptionsMenu.wnd:ComboBoxStartingCash" ));
   PopulateStartingCashComboBox( comboBoxStartingCash, TheGameSpyGame );
+#if defined(SAGE_USE_NGMP)
+  if (TheNGMPGame)
+  {
+    GameWindow *mapPreviewLabel = TheWindowManager->winGetWindowFromId(parentWOLGameSetup,
+        NAMEKEY("GameSpyGameOptionsMenu.wnd:StaticTextMapPreview"));
+    comboBoxNoRush = CreateNoRushComboBox(mapPreviewLabel, NoRushPlacement::Above, TheNGMPGame->getLobbyNoRushMinutes());
+    if (comboBoxNoRush)
+      comboBoxNoRush->winEnable(TheNGMPGame->amIHost() && !MultiplayerSave::hasSelectedSave(*TheNGMPGame));
+  }
+#endif
   checkBoxLimitArmies = TheWindowManager->winGetWindowFromId( parentWOLGameSetup, checkBoxLimitArmiesID );
   DEBUG_ASSERTCRASH(windowMap, ("Could not find the GameSpyGameOptionsMenu.wnd:CheckBoxLimitArmies" ));
 
@@ -1644,6 +1670,9 @@ void DeinitWOLGameGadgets()
 	checkBoxUseStats = nullptr;
   checkBoxLimitSuperweapons = nullptr;
   comboBoxStartingCash = nullptr;
+#if defined(SAGE_USE_NGMP)
+  comboBoxNoRush = nullptr;
+#endif
 
 //	GameWindow *staticTextTitle = nullptr;
 	for (Int i = 0; i < MAX_SLOTS; i++)
@@ -3279,6 +3308,19 @@ WindowMsgHandledType WOLGameSetupMenuSystem( GameWindow *window, UnsignedInt msg
 					break;
 				GameWindow *control = (GameWindow *)mData1;
 				Int controlID = control->winGetWindowId();
+#if defined(SAGE_USE_NGMP)
+        if (control == comboBoxNoRush)
+        {
+          const Int minutes = GetNoRushComboBoxMinutes(comboBoxNoRush);
+          if (TheNGMPGame && TheNGMPGame->amIHost() && !MultiplayerSave::hasSelectedSave(*TheNGMPGame) &&
+              minutes >= 0 && minutes != TheNGMPGame->getNoRushMinutes())
+          {
+            TheNGMPGame->setNoRushMinutes(minutes);
+            TheNGMPGame->StopCountdown();
+          }
+          break;
+        }
+#endif
         if ( controlID == comboBoxStartingCashID )
         {
           handleStartingCashSelection();

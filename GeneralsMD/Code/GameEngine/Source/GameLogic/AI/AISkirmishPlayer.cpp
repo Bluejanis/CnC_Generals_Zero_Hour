@@ -790,6 +790,9 @@ Bool AISkirmishPlayer::buildBaseDefenseAtEntrance(const ThingTemplate *defense)
 	*/
 void AISkirmishPlayer::buildAIBaseDefenseStructure(const AsciiString &thingName, Bool flank)
 {
+	if (TheGameLogic->isNoRushEconomyPhase())
+		return;
+
 	const ThingTemplate *tTemplate = TheThingFactory->findTemplate(thingName);
 	if (tTemplate==nullptr) {
 		DEBUG_CRASH(("Couldn't find base defense structure '%s' for side %s", thingName.str(), m_player->getSide().str()));

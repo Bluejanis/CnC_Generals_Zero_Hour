@@ -234,6 +234,12 @@ public:
 
   UnsignedShort getSuperweaponRestriction() const; ///< Get any optional limits on superweapons
   void setSuperweaponRestriction();
+  UnsignedShort getNoRushMinutes() const { return m_noRushMinutes; }
+  UnsignedInt getNoRushEndFrame() const;
+  Bool isNoRushActive() const;
+  Bool isNoRushEconomyPhase() const;
+  Bool isNoRushBase(Player *owner, const Coord3D &position) const;
+  Bool isNoRushProtected(const Object *target, const Player *attacker) const;
 
 #ifdef DUMP_PERF_STATS
 	void getAIMetricsStatistics( UnsignedInt *numAI, UnsignedInt *numMoving, UnsignedInt *numAttacking, UnsignedInt *numWaitingForPath, UnsignedInt *overallFailedPathfinds );
@@ -449,6 +455,7 @@ public:
 	GameMode m_gameMode;
 	Int m_rankLevelLimit;
   UnsignedShort m_superweaponRestriction;
+  UnsignedShort m_noRushMinutes = 0;
 
 	LoadScreen *getLoadScreen( Bool loadSaveGame );
 	LoadScreen *m_loadScreen;

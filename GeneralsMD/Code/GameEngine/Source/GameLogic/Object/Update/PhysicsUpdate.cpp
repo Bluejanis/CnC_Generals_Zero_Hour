@@ -1485,6 +1485,9 @@ Bool PhysicsBehavior::checkForOverlapCollision(Object *other)
 		return false;
 	}
 
+	if (TheGameLogic->isNoRushProtected(crusheeOther, crusherMe->getControllingPlayer()))
+		return false;
+
 	// ok, add this to our list-of-overlapped-things.
 	crusherPhysics->addOverlap(crusheeOther);
 	if (!crusherPhysics->wasPreviouslyOverlapped(crusheeOther))

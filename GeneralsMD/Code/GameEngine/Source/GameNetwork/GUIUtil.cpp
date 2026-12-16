@@ -334,6 +334,72 @@ static UnicodeString formatMoneyForStartingCashComboBox( const Money & moneyAmou
   return rtn;
 }
 
+// GeneralsX @feature Codex 16/12/2026 Add the match rule to the installed menu layouts.
+GameWindow *CreateNoRushComboBox(GameWindow *anchor, NoRushPlacement placement, Int minutes)
+{
+	if (!anchor)
+		return nullptr;
+
+	Int x, y, width, height;
+	anchor->winGetPosition(&x, &y);
+	anchor->winGetSize(&width, &height);
+	if (placement == NoRushPlacement::Above)
+		y -= height;
+	else if (placement == NoRushPlacement::Below)
+		y += height;
+	else
+		x += width + width / 25;
+
+	WinInstanceData appearance;
+	appearance.m_style = GWS_COMBO_BOX | GWS_MOUSE_TRACK | GWS_TAB_STOP;
+	appearance.m_font = anchor->winGetFont();
+
+	// The window manager takes ownership of the temporary entry and list definitions.
+	ComboBoxData data = {};
+	data.maxDisplay = 5;
+	data.maxChars = 20;
+	data.entryData = NEW EntryData{};
+	data.listboxData = NEW ListboxData{};
+	data.listboxData->listLength = 5;
+	data.listboxData->columns = 1;
+	data.listboxData->forceSelect = TRUE;
+
+	GameWindow *combo = TheWindowManager->gogoGadgetComboBox(anchor->winGetParent(),
+		WIN_STATUS_ENABLED | WIN_STATUS_ACTIVE, x, y, width, height,
+		&appearance, &data, appearance.m_font, TRUE);
+	if (!combo)
+	{
+		delete data.entryData;
+		delete data.listboxData;
+		return nullptr;
+	}
+
+	combo->winSetWindowId(TheNameKeyGenerator->nameToKey("GeneralsX:ComboBoxNoRush"));
+	const Color textColor = combo->winGetEnabledTextColor();
+	GadgetComboBoxAddEntry(combo, UnicodeString(L"No Rush: Off"), textColor);
+	for (Int choice = GameInfo::NO_RUSH_STEP_MINUTES; choice <= GameInfo::NO_RUSH_MAX_MINUTES;
+		choice += GameInfo::NO_RUSH_STEP_MINUTES)
+	{
+		UnicodeString label;
+		label.format(L"No Rush: %dm", choice);
+		GadgetComboBoxAddEntry(combo, label, textColor);
+	}
+	UpdateNoRushComboBox(combo, minutes);
+	return combo;
+}
+
+void UpdateNoRushComboBox(GameWindow *combo, Int minutes)
+{
+	GadgetComboBoxSetSelectedPos(combo, minutes / GameInfo::NO_RUSH_STEP_MINUTES, TRUE);
+}
+
+Int GetNoRushComboBoxMinutes(GameWindow *combo)
+{
+	Int index = -1;
+	GadgetComboBoxGetSelectedPos(combo, &index);
+	return index * GameInfo::NO_RUSH_STEP_MINUTES;
+}
+
 void PopulateStartingCashComboBox(GameWindow *comboBox, GameInfo *myGame)
 {
   GadgetComboBoxReset(comboBox);

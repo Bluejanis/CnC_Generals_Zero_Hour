@@ -499,6 +499,7 @@ void LANAPI::update()
 				break;
 
 				// Joining games
+			case LANMessage::MSG_REQUEST_JOIN_ZERO_HOUR_30HZ:
 			case LANMessage::MSG_REQUEST_JOIN_60HZ:
 			case LANMessage::MSG_REQUEST_JOIN:				// Let me in!  Let me in!
 				DEBUG_LOG(("LANAPI::update - got a MSG_REQUEST_JOIN from %d.%d.%d.%d", PRINTF_IP_AS_4_INTS(senderIP)));
@@ -1278,8 +1279,8 @@ void LANAPI::fillInLANMessage( LANMessage *msg )
 	CopyWcharToWindowsWideChar(msg->name, m_name.str(), ARRAY_SIZE(msg->name) - 1);
 	strlcpy(msg->userName, m_userName.str(), ARRAY_SIZE(msg->userName));
 	strlcpy(msg->hostName, m_hostName.str(), ARRAY_SIZE(msg->hostName));
-#ifdef RTS_EXPERIMENTAL_60HZ_SIMULATION
-	msg->simulationProfile = LANMessage::native60Profile;
+#if defined(RTS_EXPERIMENTAL_60HZ_SIMULATION) || RTS_ZEROHOUR
+	msg->simulationProfile = LANMessage::localSimulationProfile;
 #endif
 }
 

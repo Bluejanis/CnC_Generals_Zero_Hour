@@ -96,6 +96,7 @@ static void fillSkirmishInfoFromMatch( SkirmishGameInfo &info, GameInfo &match )
 	info.setMapContentsMask(match.getMapContentsMask());
 	info.setSeed(match.getSeed());
 	info.setSuperweaponRestriction(match.getSuperweaponRestriction());
+	info.setNoRushMinutes(match.getNoRushMinutes());
 	info.setStartingCash(match.getStartingCash());
 }
 

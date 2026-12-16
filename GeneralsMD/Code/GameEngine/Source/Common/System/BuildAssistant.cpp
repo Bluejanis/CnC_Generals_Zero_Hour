@@ -45,6 +45,7 @@
 #include "GameClient/InGameUI.h"
 #include "GameClient/TerrainVisual.h"
 #include "GameLogic/AI.h"
+#include "GameLogic/GameLogic.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/AIPathfind.h"
@@ -328,6 +329,10 @@ Object *BuildAssistant::buildObjectNow( Object *constructorObject, const ThingTe
 
 	if( owningPlayer == nullptr )
 		return nullptr;// Invalid pointer.  Won't happen.
+
+	if (owningPlayer->getPlayerType() == PLAYER_COMPUTER &&
+		TheGameLogic->isNoRushEconomyPhase() && what->isKindOf(KINDOF_FS_BASE_DEFENSE))
+		return nullptr;
 
 	// sanity
 	if( constructorObject )
@@ -1585,6 +1590,11 @@ void BuildAssistant::sellObject( Object *obj )
 
 	// sanity
 	if( obj == nullptr )
+		return;
+
+	// Keep computer-controlled command centers for the entire No Rush match.
+	if (TheGameLogic->getNoRushMinutes() && obj->isKindOf(KINDOF_COMMANDCENTER) &&
+		obj->getControllingPlayer() && obj->getControllingPlayer()->getPlayerType() == PLAYER_COMPUTER)
 		return;
 
 	// we can only sell structures ... sanity check this

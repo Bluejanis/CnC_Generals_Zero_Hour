@@ -4044,6 +4044,19 @@ void InGameUI::postDraw()
 		}
 	}
 
+	// GeneralsX @feature Codex 16/12/2026 Display the synchronized No Rush countdown.
+	static const AsciiString noRushTimer("GeneralsX_NoRush");
+	const Bool noRushActive = TheGameLogic->isNoRushActive();
+	const Bool hasNoRushTimer = m_namedTimers.find(noRushTimer) != m_namedTimers.end();
+	if (noRushActive && !hasNoRushTimer)
+		addNamedTimer(noRushTimer, UnicodeString(L"No Rush"), TRUE);
+	else if (!noRushActive && hasNoRushTimer)
+	{
+		removeNamedTimer(noRushTimer);
+		if (TheGameLogic->getFrame() == TheGameLogic->getNoRushEndFrame())
+			message(UnicodeString(L"No Rush has ended."));
+	}
+
 	// draw named timers
 	if (TheGameLogic->getFrame() > 0 && m_showNamedTimers)
 	{
@@ -4062,9 +4075,14 @@ void InGameUI::postDraw()
 			{
 				// found one - draw it
 				UnicodeString line;
-				Int framesLeft = TheScriptEngine->getCounter(timerName)->value;
+				const Bool isNoRushTimer = timerName == noRushTimer;
+				const Int framesLeft = isNoRushTimer ?
+					TheGameLogic->getNoRushEndFrame() - TheGameLogic->getFrame() :
+					TheScriptEngine->getCounter(timerName)->value;
 				// GeneralsX @feature Codex 22/11/2026 WorldBuilder counters retain their authored frame units.
-				const Int readySecs = framesLeft > 0 ? (Int)((1.0f / BaseFps) * framesLeft) : 0;
+				const Int readySecs = isNoRushTimer ?
+					(framesLeft + LOGICFRAMES_PER_SECOND - 1) / LOGICFRAMES_PER_SECOND :
+					(framesLeft > 0 ? (Int)((1.0f / BaseFps) * framesLeft) : 0);
 				if ( (info->isCountdown && readySecs != info->timestamp) || (!info->isCountdown && framesLeft != info->timestamp) )
 				{
 					if (!readySecs && info->isCountdown)

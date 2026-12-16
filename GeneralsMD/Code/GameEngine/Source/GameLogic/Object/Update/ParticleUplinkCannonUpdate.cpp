@@ -726,6 +726,8 @@ UpdateSleepTime ParticleUplinkCannonUpdate::update()
 				MemoryPoolObjectHolder hold( iter );
 				for( Object *obj = iter->first(); obj; obj = iter->next() )
 				{
+					if (TheGameLogic->isNoRushProtected(obj, me->getControllingPlayer()))
+						continue;
 					BodyModuleInterface *body = obj->getBodyModule();
 					if( body )
 					{

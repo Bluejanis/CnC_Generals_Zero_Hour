@@ -19,7 +19,8 @@ enum class ENetworkChannels : uint8_t
     Game = 0,
     Anticheat,
     Signalling,
-    LobbyTransfer
+    LobbyTransfer,
+    LobbyRules
 };
 
 enum class EPacketReliability : int32_t
