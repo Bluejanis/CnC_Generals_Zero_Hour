@@ -1,14 +1,17 @@
 Unofficial GeneralsX Zero Hour build based on GeneralsX 1.5.0.
 
-## New in this release
+## New in 1.6.1
+
+- Linux download (Flatpak).
+- After a lost connection in an online match, all players return to the lobby list and are told that the match was saved and how to continue it.
+
+## Since 1.6.0
 
 - Multiplayer savegames: save a match in the quit menu, then continue it with "Load Game" in a lobby. The save is copied to every player who needs it. In the online lobby this only happens in lobbies with a password.
 - Custom maps are copied to the other players in the lobby, before the host starts the match. If a player has a different version of the map, that version is moved to the `MapBackups` folder in the user data of the game.
 - If the connection to a player is lost, the match is saved automatically. After the score screen, the host's LAN lobby reopens with this save and the other players join it again.
-- Loading a saved match no longer stalls when one player loads faster than the others.
-- Shorter window title, and the version and release date in the options menu.
 
-Savegames are tested on Windows, over LAN and in the online lobby. macOS is not tested yet.
+Multiplayer savegames are tested on Windows, over LAN and in the online lobby, and between Windows and Linux. They are not tested on macOS yet.
 
 ## Fork features
 
