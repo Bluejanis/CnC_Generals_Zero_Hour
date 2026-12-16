@@ -62,7 +62,7 @@ All players need the same release.
 
 **If a player loses the connection**, the match is saved automatically with a name that starts with "Connection lost".
 - **Network**: The host's lobby reopens with this save and the others join it automatically.
-- **Online**: Leave the old lobby. The host creates a new game with a password and chooses the save with **Load Game**.
+- **Online**: The host creates a new game with a password and chooses the save with **Load Game**.
 
 The only exception to the same release: online, you can also play with [fbraz3's GeneralsX](https://github.com/fbraz3/GeneralsX) 1.5.0. Those players need to have the map already and can't continue saved matches.
 

@@ -175,6 +175,11 @@ AsciiString InterruptedMatch::takeSaveForNewLobby()
 	return savePath;
 }
 
+Bool InterruptedMatch::isOnlineMatch()
+{
+	return s_hostIP == 0 && s_savePath.isNotEmpty();
+}
+
 void InterruptedMatch::forget()
 {
 	s_isPlayerDropped = FALSE;

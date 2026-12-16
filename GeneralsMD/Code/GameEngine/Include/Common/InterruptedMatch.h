@@ -39,5 +39,6 @@ public:
 	static void update();												///< At the beginning of each engine update
 	static void returnToLobby();								///< In each update of the LAN menu while no lobby is open
 	static AsciiString takeSaveForNewLobby();		///< Returns an empty path if the lobby does not continue a match
+	static Bool isOnlineMatch();								///< True after an interrupted online match, until forget()
 	static void forget();
 };

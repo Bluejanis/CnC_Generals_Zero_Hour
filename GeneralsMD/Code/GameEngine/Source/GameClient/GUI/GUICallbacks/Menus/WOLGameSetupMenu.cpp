@@ -32,6 +32,7 @@
 
 #include "Common/GameEngine.h"
 #include "Common/GameState.h"
+#include "Common/InterruptedMatch.h"
 #include "Common/LobbyTransfer.h"
 #include "Common/MultiplayerSave.h"
 #include "Common/MultiplayerSettings.h"
@@ -2035,6 +2036,15 @@ static void showLobbyName()
 	if (title)
 		GadgetStaticTextSetText(title, TheNGMPGame->getGameName());
 }
+
+static void leaveLobbyOfInterruptedMatch()
+{
+	InterruptedMatch::forget();
+	GSMessageBoxOk(TheGameText->FETCH_OR_SUBSTITUTE("GUI:ConnectionLostTitle", L"Connection Lost"),
+		TheGameText->FETCH_OR_SUBSTITUTE("GUI:ConnectionLostOnline",
+			L"The match was saved. The host can continue it in a new game with \"Load Game\"."));
+	PopBackToLobby();
+}
 #endif
 
 //-------------------------------------------------------------------------------------------------
@@ -2127,6 +2137,8 @@ void WOLGameSetupMenuUpdate( WindowLayout * layout, void *userData)
 			WOLDisplayGameOptions();
 		}
 		else if (ev.type == NGMPEvent::EVENT_LOBBY_LEFT) {
+			if (InterruptedMatch::isOnlineMatch() || isShuttingDown)
+				continue;
 			buttonPushed = true;
 			GSMessageBoxOk(TheGameText->fetch("GUI:HostLeftTitle"), TheGameText->fetch("GUI:HostLeft"));
 			PopBackToLobby();
@@ -2198,6 +2210,16 @@ void WOLGameSetupMenuUpdate( WindowLayout * layout, void *userData)
 		RaiseGSMessageBox();
 		raiseMessageBoxes = false;
 	}
+
+#if defined(SAGE_USE_NGMP)
+	// The server does not list this lobby anymore, so nobody could join it again.
+	// This menu is also updated while it is hidden behind the match or the score screen.
+	if (InterruptedMatch::isOnlineMatch() && !layout->isHidden() && !buttonPushed && TheShell->isAnimFinished())
+	{
+		leaveLobbyOfInterruptedMatch();
+		return;
+	}
+#endif
 
 	if (TheShell->isAnimFinished() && !buttonPushed && TheGameSpyPeerMessageQueue)
 	{
