@@ -21,6 +21,18 @@
 
 using json = nlohmann::json;
 
+// GeneralsX @bugfix Bluejanis 15/12/2026 The server does not record matches with AI players, but it only knows the players in
+// the lobby. It does not know the AI players of a continued match.
+static uint64_t GetRecordedMatchID(NGMP_OnlineServices_LobbyInterface* pLobbyInterface)
+{
+	for (Int i = 0; ThePlayerList != nullptr && i < ThePlayerList->getPlayerCount(); ++i)
+	{
+		if (ThePlayerList->getNthPlayer(i)->isSkirmishAIPlayer())
+			return 0;
+	}
+	return pLobbyInterface->GetCurrentMatchID();
+}
+
 // GeneralsX @bugfix fbraz3 03/10/2026 Resolve local player's side/faction, falling back to in-game PlayerTemplate if Random
 static int ResolveLocalPlayerSide(NGMP_OnlineServices_LobbyInterface* pLobbyInterface)
 {
@@ -114,7 +126,7 @@ void NGMP_OnlineServices_StatsInterface::CommitMyOutcome(ScoreKeeper* pScoreKeep
 		return;
 	}
 
-	uint64_t currentMatchID = pLobbyInterface->GetCurrentMatchID();
+	uint64_t currentMatchID = GetRecordedMatchID(pLobbyInterface);
 	if (currentMatchID == 0)
 	{
 		fprintf(stderr, "[NGMP] CommitMyOutcome: matchID=0, skipping (AI game or no active match)\n");
@@ -274,7 +286,7 @@ void NGMP_OnlineServices_StatsInterface::SendMatchProgress(bool isInitial)
 		return;
 	}
 
-	uint64_t currentMatchID = pLobbyInterface->GetCurrentMatchID();
+	uint64_t currentMatchID = GetRecordedMatchID(pLobbyInterface);
 	if (currentMatchID == 0)
 	{
 		return;
