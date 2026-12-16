@@ -1,10 +1,15 @@
 Unofficial GeneralsX Zero Hour build based on GeneralsX 1.5.0.
 
-All players need this release, otherwise matches with allied AI players go out of sync.
+All players need this release, otherwise matches with AI players go out of sync.
 
 ## New in 1.6.1
 
 - AI players share the supplies of a map better with their allies. They no longer build at supplies that an ally uses or that are in the base of an ally. Supplies outside of the bases are free for everyone. If an ally has no worker left and no building that can produce one, the AI may use the unused supplies in that base.
+- AI players no longer build supply centers next to enemy bases. They only use supplies that are not much closer to an enemy than to their own team.
+- A Maverick Army AI that runs out of supplies saves its money for the next supply center, instead of spending it on units and defenses first.
+- AI players always find a place for the supply center in their own base. In a crowded base they could end up without one for the whole match, which also blocked all their other buildings.
+- Replays of online matches contain the AI players, so they can be watched. Online replays with AI players from older versions stay unusable.
+- What a Maverick Army AI knows about enemy buildings no longer depends on the settings and the frame rate of each PC. This made replays go out of sync and could do the same to online matches.
 
 ## New in 1.6.0
 
