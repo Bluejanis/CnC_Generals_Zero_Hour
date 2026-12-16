@@ -1130,6 +1130,7 @@ void InitSkirmishGameGadgets()
       GadgetComboBoxSetItemData(comboBoxPlayer[i], 4, (void *)SLOT_BRUTAL_AI);
 			GadgetComboBoxAddEntry(comboBoxPlayer[i],UnicodeString(L"Maverick Army"),white);
       GadgetComboBoxSetItemData(comboBoxPlayer[i], 5, (void *)SLOT_MAVERICK_AI);
+			GadgetComboBoxSetMaxDisplay(comboBoxPlayer[i], GadgetComboBoxGetLength(comboBoxPlayer[i]));
 			GadgetComboBoxSetSelectedPos(comboBoxPlayer[i],0);
 
 		}
