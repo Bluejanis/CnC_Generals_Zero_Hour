@@ -1523,6 +1523,7 @@ PartitionData::PartitionData()
 	m_prevDirty = nullptr;
 	m_object = nullptr;
 	m_ghostObject = nullptr;
+	m_isRememberedInFog = false;
 	m_coiArrayCount = 0;
 	m_coiArray = nullptr;
 	m_coiInUseCount = 0;
@@ -1634,7 +1635,7 @@ ObjectShroudStatus PartitionData::getShroudedStatus(Int playerIndex)
 		else if( shroudedCells + foggedCells == m_coiInUseCount )
 		{
 			m_shroudedness[playerIndex] = OBJECTSHROUD_FOGGED;	//object is visible but fogged.
-			if (m_object && m_ghostObject)	//object does not exist for modules holding only GhostObjects
+			if (m_object && m_isRememberedInFog)	//object does not exist for modules holding only GhostObjects
 			{
 				//fogged but may not be visible if faction unit or faction building that has not been seen before
 				Player *player=ThePlayerList->getNthPlayer(playerIndex);
@@ -1651,7 +1652,7 @@ ObjectShroudStatus PartitionData::getShroudedStatus(Int playerIndex)
 					if (!(m_object->isKindOf(KINDOF_IMMOBILE) && m_everSeenByPlayer[playerIndex]) || m_object->isKindOf(KINDOF_MINE))
 						m_shroudedness[playerIndex] = OBJECTSHROUD_SHROUDED;
 				}
-				if (m_shroudedness[playerIndex] == OBJECTSHROUD_FOGGED)
+				if (m_ghostObject && m_shroudedness[playerIndex] == OBJECTSHROUD_FOGGED)
 				{
 					//successfully applied fog to object so check if we need to freeze it's state
 					if (m_shroudednessPrevious[playerIndex] < OBJECTSHROUD_FOGGED)
@@ -2299,6 +2300,7 @@ void PartitionData::attachToObject(Object* object)
 				break;
 			}
 		}
+		m_isRememberedInFog = makeGhostObject;
 		if (makeGhostObject)
 			m_ghostObject = TheGhostObjectManager->addGhostObject(object, this);
 	}

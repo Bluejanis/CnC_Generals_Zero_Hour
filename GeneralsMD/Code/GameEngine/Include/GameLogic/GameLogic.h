@@ -438,6 +438,7 @@ public:
 	ObjectID m_nextObjID;																		///< For allocating object id's
 
 	void processDestroyList();												///< Destroy all pending objects on the destroy list
+	void updateBuildingsSeenByMaverickAI();							///< Records which buildings each Maverick AI player has seen
 
 	void destroyAllObjectsImmediate();											///< destroy, and process destroy list immediately
 

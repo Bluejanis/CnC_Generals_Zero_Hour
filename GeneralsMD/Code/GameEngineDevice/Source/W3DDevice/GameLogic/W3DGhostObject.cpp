@@ -494,15 +494,9 @@ void W3DGhostObject::restoreParentObject()
 // ------------------------------------------------------------------------------------------------
 void W3DGhostObject::freeAllSnapShots()
 {
-	if (TheGhostObjectManager->trackAllPlayers())
-	{
-		for (Int playerIndex = 0; playerIndex < MAX_PLAYER_COUNT; playerIndex++)
-			freeSnapShot(playerIndex);
-	}
-	else
-	{
-		freeSnapShot(TheGhostObjectManager->getLocalPlayerIndex());
-	}
+	// GeneralsX @bugfix Bluejanis 16/12/2026 The Maverick AI has snapshots even if only the local player is tracked.
+	for (Int playerIndex = 0; playerIndex < MAX_PLAYER_COUNT; playerIndex++)
+		freeSnapShot(playerIndex);
 }
 
 // ------------------------------------------------------------------------------------------------

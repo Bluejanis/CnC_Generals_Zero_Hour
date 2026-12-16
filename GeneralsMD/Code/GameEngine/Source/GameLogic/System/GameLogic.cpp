@@ -4297,6 +4297,8 @@ void GameLogic::update()
 		}
 	}
 
+	updateBuildingsSeenByMaverickAI();
+
 
 
 
@@ -4306,6 +4308,31 @@ void GameLogic::update()
 	{
 		m_frame++;
 		m_hasUpdated = TRUE;
+	}
+}
+
+// ------------------------------------------------------------------------------------------------
+// GeneralsX @bugfix Bluejanis 16/12/2026 Whether a building was ever seen is only recorded when its shroud status is queried.
+// The client queries it too, depending on frame rate and options, so the Maverick AI could know different buildings on each PC.
+// ------------------------------------------------------------------------------------------------
+void GameLogic::updateBuildingsSeenByMaverickAI()
+{
+	Int observers[MAX_PLAYER_COUNT];
+	Int observerCount = 0;
+	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+	{
+		if (ThePlayerList->getNthPlayer(i)->isMaverickAIPlayer())
+			observers[observerCount++] = i;
+	}
+	if (observerCount == 0)
+		return;
+
+	for (const Object *obj = m_objList; obj; obj = obj->getNextObject())
+	{
+		if (!obj->isKindOf(KINDOF_STRUCTURE))
+			continue;
+		for (Int i = 0; i < observerCount; ++i)
+			obj->getShroudedStatus(observers[i]);
 	}
 }
 

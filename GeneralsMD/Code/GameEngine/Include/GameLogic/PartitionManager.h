@@ -397,6 +397,7 @@ private:
 	ObjectShroudStatus					m_shroudedness[MAX_PLAYER_COUNT];
 	ObjectShroudStatus					m_shroudednessPrevious[MAX_PLAYER_COUNT];	///<previous frames value of m_shroudedness
 	Bool												m_everSeenByPlayer[MAX_PLAYER_COUNT];		///<whether this object has ever been seen by a given player.
+	Bool												m_isRememberedInFog;			///< Players remember this object under fog. Does not depend on m_ghostObject, which headless games do not have.
 	const PartitionCell					*m_lastCell;							///< The last cell I thought my center was in.
 
 	/**
