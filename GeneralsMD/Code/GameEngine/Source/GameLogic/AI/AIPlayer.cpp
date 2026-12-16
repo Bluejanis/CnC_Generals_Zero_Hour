@@ -6477,24 +6477,27 @@ static void rushUseHelix(Object *helix, Player *player, const Coord3D &home, con
 	ContainModuleInterface *contain = helix->getContain();
 	if (!ai || !contain)
 		return;
-	if (!contain->isPassengerAllowedToFire())
+	// HelixContain only answers passenger-fire queries for a specific rider.
+	// While empty, use the installed upgrade to decide whether to load infantry.
+	const UpgradeTemplate *bunker = TheUpgradeCenter->findUpgrade("Upgrade_ChinaHelixBattleBunker");
+	const UpgradeTemplate *infantryBunker = TheUpgradeCenter->findUpgrade("Upgrade_Infa_ChinaHelixBattleBunker");
+	Bool bunkerReady = (bunker && helix->hasUpgrade(bunker)) || (infantryBunker && helix->hasUpgrade(infantryBunker));
+	const CommandSet *commands = TheControlBar->findCommandSet(helix->getCommandSetString());
+	for (Int i = 0; !bunkerReady && commands && i < MAX_COMMANDS_PER_SET; ++i)
 	{
-		const CommandSet *commands = TheControlBar->findCommandSet(helix->getCommandSetString());
-		for (Int i = 0; commands && i < MAX_COMMANDS_PER_SET; ++i)
-		{
-			const CommandButton *button = commands->getCommandButton(i);
-			const UpgradeTemplate *upgrade = button && button->getCommandType() == GUI_COMMAND_OBJECT_UPGRADE
-				? button->getUpgradeTemplate() : nullptr;
-			ProductionUpdateInterface *production = helix->getProductionUpdateInterface();
-			if (upgrade && strstr(upgrade->getUpgradeName().str(), "HelixBattleBunker") &&
-				production && !helix->hasUpgrade(upgrade) && production->canQueueUpgrade(upgrade) == CANMAKE_OK)
-			{
-				production->queueUpgrade(upgrade);
-				return;
-			}
-		}
-		return;
+		const CommandButton *button = commands->getCommandButton(i);
+		const UpgradeTemplate *upgrade = button && button->getCommandType() == GUI_COMMAND_OBJECT_UPGRADE
+			? button->getUpgradeTemplate() : nullptr;
+		if (!upgrade || !strstr(upgrade->getUpgradeName().str(), "HelixBattleBunker"))
+			continue;
+		bunkerReady = helix->hasUpgrade(upgrade);
+		ProductionUpdateInterface *production = helix->getProductionUpdateInterface();
+		if (!bunkerReady && production && production->canQueueUpgrade(upgrade) == CANMAKE_OK)
+			production->queueUpgrade(upgrade);
+		break;
 	}
+	if (!bunkerReady)
+		return;
 
 	const Coord3D &pos = *helix->getPosition();
 	if (contain->getContainCount() >= 3)
@@ -6533,15 +6536,48 @@ static void rushUseHelix(Object *helix, Player *player, const Coord3D &home, con
 	{
 		if (ally->getControllingPlayer() != player || ally->isEffectivelyDead() || ally->isContained() ||
 			!ally->isKindOf(KINDOF_INFANTRY) || !strstr(ally->getTemplate()->getName().str(), "TankHunter") ||
-			!ally->getAI() || !ally->getAI()->isIdle() || !contain->isValidContainerFor(ally, TRUE))
+			!contain->isValidContainerFor(ally, TRUE))
+			continue;
+		AIUpdateInterface *gunner = ally->getAI();
+		if (!gunner || gunner->isAttacking() ||
+			(ally->getTeam() != player->getDefaultTeam() && !gunner->isIdle()))
 			continue;
 		const Coord3D &candidate = *ally->getPosition();
-		if (sqr(pos.x - candidate.x) + sqr(pos.y - candidate.y) <= sqr(450.0f))
+		if (sqr(pos.x - candidate.x) + sqr(pos.y - candidate.y) <= sqr(650.0f))
 		{
-			ally->getAI()->aiEnter(helix, CMD_FROM_AI);
+			if (gunner->getGoalObject() != helix)
+				gunner->aiEnter(helix, CMD_FROM_AI);
 			--spare;
 		}
 	}
+}
+
+static void rushUseRaptor(Object *raptor, const Player *player)
+{
+	AIUpdateInterface *ai = raptor->getAI();
+	const Weapon *weapon = raptor->getCurrentWeapon();
+	if (!ai || !weapon || !ai->isIdle() || weapon->getRemainingAmmo() == 0)
+		return;
+
+	Object *target = nullptr;
+	Real targetScore = 0.0f;
+	const Coord3D &position = *raptor->getPosition();
+	for (Object *enemy = TheGameLogic->getFirstObject(); enemy; enemy = enemy->getNextObject())
+	{
+		if (enemy->isEffectivelyDead() || enemy->isContained() || !enemy->isKindOf(KINDOF_AIRCRAFT) ||
+			player->getRelationship(enemy->getTeam()) != ENEMIES || !maverickKnowsAbout(enemy, player->getPlayerIndex()) ||
+			raptor->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, enemy, CMD_FROM_AI) < ATTACKRESULT_POSSIBLE_AFTER_MOVING)
+			continue;
+		const Coord3D &other = *enemy->getPosition();
+		const Real score = sqr(position.x - other.x) + sqr(position.y - other.y);
+		if (!target || score < targetScore)
+		{
+			target = enemy;
+			targetScore = score;
+		}
+	}
+	if (target)
+		ai->aiAttackObject(target, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
 }
 
 void AIPlayer::doTactics()
@@ -6750,10 +6786,15 @@ void AIPlayer::doTactics()
 				Object *unit = objIter.cur();
 				if( unit == nullptr || unit->isEffectivelyDead() || unit->isContained() )
 					continue;
-				if (isRushAI() && unit->isKindOf(KINDOF_AIRCRAFT) &&
-					strstr(unit->getTemplate()->getName().str(), "VehicleHelix"))
-					rushUseHelix(unit, m_player, m_baseCenter,
-						m_maverickLastEnemyFrame ? &m_maverickLastEnemyPos : nullptr);
+				if (isRushAI() && unit->isKindOf(KINDOF_AIRCRAFT))
+				{
+					const AsciiString name = unit->getTemplate()->getName();
+					if (strstr(name.str(), "VehicleHelix"))
+						rushUseHelix(unit, m_player, m_baseCenter,
+							m_maverickLastEnemyFrame ? &m_maverickLastEnemyPos : nullptr);
+					else if (strstr(name.str(), "JetRaptor"))
+						rushUseRaptor(unit, m_player);
+				}
 				if( unit->isKindOf( KINDOF_STRUCTURE ) || unit->isKindOf( KINDOF_DOZER ) || unit->isKindOf( KINDOF_HARVESTER ) || unit->isKindOf( KINDOF_AIRCRAFT ) )
 					continue;
 				if( unit->getID() == m_capturerID || unit->getID() == m_hijackerID || unit->getID() == m_scoutID[0] || unit->getID() == m_scoutID[1] )
