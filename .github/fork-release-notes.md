@@ -4,6 +4,8 @@ Unofficial GeneralsX Zero Hour build based on GeneralsX 1.5.0.
 
 - Linux download (Flatpak).
 - After a lost connection in an online match, all players return to the lobby list and are told that the match was saved and how to continue it.
+- "Load Game" also works in online lobbies that record statistics.
+- The player list in the lobby shows all AI players, including Maverick Army, without scrolling.
 
 ## Since 1.6.0
 
