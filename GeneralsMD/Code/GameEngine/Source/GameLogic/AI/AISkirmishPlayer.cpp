@@ -43,6 +43,7 @@
 #include "Common/ThingTemplate.h"
 #include "Common/WellKnownKeys.h"
 #include "Common/Xfer.h"
+#include "GameClient/ControlBar.h"
 #include "GameClient/InGameUI.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
@@ -95,6 +96,40 @@ AISkirmishPlayer::~AISkirmishPlayer()
 }
 
 
+static void findSupplyCenterTemplate(Object *obj, void *userData)
+{
+	const ThingTemplate **found = (const ThingTemplate **)userData;
+	if (*found || obj->isEffectivelyDead() || !obj->isKindOf(KINDOF_DOZER))
+		return;
+
+	const CommandSet *commandSet = TheControlBar->findCommandSet(obj->getCommandSetString());
+	for (Int i = 0; commandSet && i < MAX_COMMANDS_PER_SET && !*found; ++i) {
+		const CommandButton *button = commandSet->getCommandButton(i);
+		if (button && button->getCommandType() == GUI_COMMAND_DOZER_CONSTRUCT &&
+				button->getThingTemplate() && button->getThingTemplate()->isKindOf(KINDOF_FS_SUPPLY_CENTER))
+			*found = button->getThingTemplate();
+	}
+}
+
+// GeneralsX @feature Bluejanis 16/12/2026 Supply center as early as possible, then barracks, then a second one for more supplies in the base.
+void AISkirmishPlayer::queueOpeningSupplyCenter()
+{
+	if (hasPlannedSupplyCenter())
+		return;
+
+	const Int supplyCenters = m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_FS_SUPPLY_CENTER), KINDOFMASK_NONE);
+	if (supplyCenters > 1 || (supplyCenters == 1 && m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_FS_BARRACKS), KINDOFMASK_NONE) == 0))
+		return;
+
+	const ThingTemplate *supplyCenter = nullptr;
+	m_player->iterateObjects(findSupplyCenterTemplate, &supplyCenter);
+	if (supplyCenter == nullptr || !m_player->canBuild(supplyCenter))
+		return;
+
+	const Int MINIMUM_CASH = 1000;
+	buildBySupplies(MINIMUM_CASH, supplyCenter->getName(), supplyCenters != 0);
+}
+
 /**
  * Build our base.
  */
@@ -106,6 +141,10 @@ void AISkirmishPlayer::processBaseBuilding()
 	//
 	if (m_readyToBuildStructure)
 	{
+		const Bool isOpening = !TheGameLogic->isInSinglePlayerGame() && TheGameLogic->getFrame() < 60u*LOGICFRAMES_PER_SECOND;
+		if (isOpening) {
+			queueOpeningSupplyCenter();
+		}
 		const ThingTemplate *bldgPlan=nullptr;
 		BuildListInfo	*bldgInfo = nullptr;
 		Bool isPriority = false;
@@ -213,7 +252,8 @@ void AISkirmishPlayer::processBaseBuilding()
 			}
 			if (info->isPriorityBuild()) {
 				// Always take priority build, unless we already have priority build.
-				if (!isPriority) {
+				const Bool isUrgentSupplyCenter = isOpening && curPlan->isKindOf(KINDOF_FS_SUPPLY_CENTER) && !(isPriority && bldgPlan->isKindOf(KINDOF_FS_SUPPLY_CENTER));
+				if (!isPriority || isUrgentSupplyCenter) {
 					bldgPlan = curPlan;
 					bldgInfo = info;
 					isPriority = true;
@@ -1293,18 +1333,20 @@ void AISkirmishPlayer::adjustBuildList(BuildListInfo *list)
 		return;
 	}
 	// Find the location of the command center in the build list.
-	Bool foundInBuildList = false;
-	Coord3D buildPos;
-	BuildListInfo *cur = list;
-	while (cur) {
-		const ThingTemplate *tTemplate = TheThingFactory->findTemplate(cur->getTemplateName());
+	// GeneralsX @bugfix Codex 16/12/2026 Anchor the layout even when the Command Center is not listed first.
+	BuildListInfo *commandCenter = list;
+	while (commandCenter) {
+		const ThingTemplate *tTemplate = TheThingFactory->findTemplate(commandCenter->getTemplateName());
 		if (tTemplate && tTemplate->isKindOf(KINDOF_COMMANDCENTER)) {
-			foundInBuildList = true;
-			buildPos = *cur->getLocation();
-			cur->setInitiallyBuilt(true);
+			break;
 		}
-		cur = cur->getNext();
+		commandCenter = commandCenter->getNext();
 	}
+	if (!commandCenter) {
+		return;
+	}
+	const Coord3D buildPos = *commandCenter->getLocation();
+	commandCenter->setInitiallyBuilt(true);
 	Region3D bounds;
 	TheTerrainLogic->getMaximumPathfindExtent(&bounds);
 	/* calculate section of 3x3 grid:
@@ -1347,23 +1389,13 @@ void AISkirmishPlayer::adjustBuildList(BuildListInfo *list)
 	Real s = WWMath::Sin(angle);
 	Real c = WWMath::Cos(angle);
 
-	cur = list;
-	while (cur) {
-		const ThingTemplate *tTemplate = TheThingFactory->findTemplate(list->getTemplateName());
-		if (tTemplate && tTemplate->isKindOf(KINDOF_COMMANDCENTER)) {
-			foundInBuildList = true;
-			Coord3D curPos = *cur->getLocation();
-			// Transform to new coords.
-			curPos.x -= buildPos.x;
-			curPos.y -= buildPos.y;
-			Real newX = curPos.x*c - curPos.y*s;
-			Real newY = curPos.y*c + curPos.x*s;
-			curPos.x = newX + startPos.x;
-			curPos.y = newY + startPos.y;
-			cur->setLocation(curPos);
-			cur->setAngle(cur->getAngle());
-		}
-		cur = cur->getNext();
+	for (BuildListInfo *cur = list; cur; cur = cur->getNext()) {
+		Coord3D curPos = *cur->getLocation();
+		const Real dx = curPos.x - buildPos.x;
+		const Real dy = curPos.y - buildPos.y;
+		curPos.x = dx*c - dy*s + startPos.x;
+		curPos.y = dy*c + dx*s + startPos.y;
+		cur->setLocation(curPos);
 	}
 
 }

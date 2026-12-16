@@ -1132,18 +1132,20 @@ void AISkirmishPlayer::adjustBuildList(BuildListInfo *list)
 		return;
 	}
 	// Find the location of the command center in the build list.
-	Bool foundInBuildList = false;
-	Coord3D buildPos;
-	BuildListInfo *cur = list;
-	while (cur) {
-		const ThingTemplate *tTemplate = TheThingFactory->findTemplate(cur->getTemplateName());
+	// GeneralsX @bugfix Codex 16/12/2026 Anchor the layout even when the Command Center is not listed first.
+	BuildListInfo *commandCenter = list;
+	while (commandCenter) {
+		const ThingTemplate *tTemplate = TheThingFactory->findTemplate(commandCenter->getTemplateName());
 		if (tTemplate && tTemplate->isKindOf(KINDOF_COMMANDCENTER)) {
-			foundInBuildList = true;
-			buildPos = *cur->getLocation();
-			cur->setInitiallyBuilt(true);
+			break;
 		}
-		cur = cur->getNext();
+		commandCenter = commandCenter->getNext();
 	}
+	if (!commandCenter) {
+		return;
+	}
+	const Coord3D buildPos = *commandCenter->getLocation();
+	commandCenter->setInitiallyBuilt(true);
 	Region3D bounds;
 	TheTerrainLogic->getMaximumPathfindExtent(&bounds);
 	/* calculate section of 3x3 grid:
@@ -1186,23 +1188,13 @@ void AISkirmishPlayer::adjustBuildList(BuildListInfo *list)
 	Real s = WWMath::Sin(angle);
 	Real c = WWMath::Cos(angle);
 
-	cur = list;
-	while (cur) {
-		const ThingTemplate *tTemplate = TheThingFactory->findTemplate(list->getTemplateName());
-		if (tTemplate && tTemplate->isKindOf(KINDOF_COMMANDCENTER)) {
-			foundInBuildList = true;
-			Coord3D curPos = *cur->getLocation();
-			// Transform to new coords.
-			curPos.x -= buildPos.x;
-			curPos.y -= buildPos.y;
-			Real newX = curPos.x*c - curPos.y*s;
-			Real newY = curPos.y*c + curPos.x*s;
-			curPos.x = newX + startPos.x;
-			curPos.y = newY + startPos.y;
-			cur->setLocation(curPos);
-			cur->setAngle(cur->getAngle());
-		}
-		cur = cur->getNext();
+	for (BuildListInfo *cur = list; cur; cur = cur->getNext()) {
+		Coord3D curPos = *cur->getLocation();
+		const Real dx = curPos.x - buildPos.x;
+		const Real dy = curPos.y - buildPos.y;
+		curPos.x = dx*c - dy*s + startPos.x;
+		curPos.y = dy*c + dx*s + startPos.y;
+		cur->setLocation(curPos);
 	}
 
 }

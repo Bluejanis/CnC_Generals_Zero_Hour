@@ -1042,6 +1042,16 @@ Bool AIPlayer::isSupplySourceSafe( Int minSupplies )
 
 //-------------------------------------------------------------------------------------------------
 /** Is this location safe for building this thing? */
+// GeneralsX @bugfix Codex 16/12/2026 Harmless effects such as spy satellite markers do not threaten construction.
+class PartitionFilterConstructionThreat : public PartitionFilter
+{
+public:
+	Bool allow(Object *obj) override
+	{
+		return obj->isKindOf(KINDOF_CAN_ATTACK) || obj->isKindOf(KINDOF_STRUCTURE) || obj->isKindOf(KINDOF_MINE);
+	}
+};
+
 //-------------------------------------------------------------------------------------------------
 Bool AIPlayer::isLocationSafe(const Coord3D *pos, const ThingTemplate *tthing )
 {
@@ -1071,7 +1081,9 @@ Bool AIPlayer::isLocationSafe(const Coord3D *pos, const ThingTemplate *tthing )
 
 	PartitionFilter *filters[16];
 	Int numFilters = 0;
-
+	PartitionFilterConstructionThreat filterThreat;
+	if (isSkirmishAI() && !TheGameLogic->isInSinglePlayerGame())
+		filters[numFilters++] = &filterThreat;
 	filters[numFilters++] = &filterTeam;
 	filters[numFilters++] = &filterAlive;
 	filters[numFilters++] = &filterStealth;
@@ -2238,7 +2250,7 @@ Bool AIPlayer::buildUpgrade(const AsciiString &upgrade)
 // ------------------------------------------------------------------------------------------------
 /** Build a supply center near a supply source with minimumCash or more resources. */
 // ------------------------------------------------------------------------------------------------
-void AIPlayer::buildBySupplies(Int minimumCash, const AsciiString& thingName)
+void AIPlayer::buildBySupplies(Int minimumCash, const AsciiString& thingName, Bool ownBaseOnly)
 {
 	const ThingTemplate* tTemplate = TheThingFactory->findTemplate(thingName);
 	if (!tTemplate)
@@ -2247,7 +2259,17 @@ void AIPlayer::buildBySupplies(Int minimumCash, const AsciiString& thingName)
 		return;
 	}
 
-	Object *bestSupplyWarehouse = findSupplyCenter(minimumCash);
+	// GeneralsX @tweak Codex 16/12/2026 Keep opening expansions within the base and avoid duplicate orders.
+	const Bool isOpening = isSkirmishAI() && !TheGameLogic->isInSinglePlayerGame() && TheGameLogic->getFrame() < 60u*LOGICFRAMES_PER_SECOND;
+	if (isOpening && tTemplate->isKindOf(KINDOF_FS_SUPPLY_CENTER)) {
+		const Int supplyCenters = m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_FS_SUPPLY_CENTER), KINDOFMASK_NONE);
+		if (hasPlannedSupplyCenter() || supplyCenters > 1 ||
+			(supplyCenters == 1 && m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_FS_BARRACKS), KINDOFMASK_NONE) == 0)) {
+			return;
+		}
+		ownBaseOnly = ownBaseOnly || supplyCenters == 1;
+	}
+	Object *bestSupplyWarehouse = findSupplyCenter(minimumCash, ownBaseOnly);
 
 	if (!tTemplate->isKindOf(KINDOF_CASH_GENERATOR)) {
 		// Build by the current warehouse.
@@ -2284,9 +2306,11 @@ void AIPlayer::buildBySupplies(Int minimumCash, const AsciiString& thingName)
  		// validate the the position to build at is valid
 		Bool valid=false;
 		Coord3D newPos = location;
-		if( TheBuildAssistant->isLocationLegalToBuild( &location, tTemplate, angle,
-																									 BuildAssistant::NO_OBJECT_OVERLAP,
-																									 nullptr, m_player ) != LBC_OK ) {
+		const auto isLegal = [&](const Coord3D &pos, Int flags) {
+			return (!ownBaseOnly || (isInOwnBase(&pos) && isLocationSafe(&pos, tTemplate))) &&
+				TheBuildAssistant->isLocationLegalToBuild(&pos, tTemplate, angle, flags, nullptr, m_player) == LBC_OK;
+		};
+		if (!isLegal(location, BuildAssistant::NO_OBJECT_OVERLAP)) {
 			// Warn.
 			const Coord3D *warehouseLocation = bestSupplyWarehouse->getPosition();
 			AsciiString debugMessage;
@@ -2310,20 +2334,14 @@ void AIPlayer::buildBySupplies(Int minimumCash, const AsciiString& thingName)
 				for (xPos = location.x-offset; xPos <= location.x+offset; xPos+=PATHFIND_CELL_SIZE_F) {
 					newPos.x = xPos;
 					newPos.y = yPos;
-					valid = TheBuildAssistant->isLocationLegalToBuild( &newPos, tTemplate, angle,
-																							 BuildAssistant::CLEAR_PATH |
-																							 BuildAssistant::TERRAIN_RESTRICTIONS |
-																							 BuildAssistant::NO_OBJECT_OVERLAP,
-																							 nullptr, m_player ) == LBC_OK;
+					valid = isLegal(newPos, BuildAssistant::CLEAR_PATH | BuildAssistant::TERRAIN_RESTRICTIONS |
+						BuildAssistant::NO_OBJECT_OVERLAP);
 					if (valid) break;
 					if( TheGlobalData->m_debugSupplyCenterPlacement )
 						DEBUG_LOG(("buildBySupplies -- Fail at (%.2f,%.2f)", newPos.x, newPos.y));
 					newPos.y = yPos+posOffset;
-					valid = TheBuildAssistant->isLocationLegalToBuild( &newPos, tTemplate, angle,
-																							 BuildAssistant::CLEAR_PATH |
-																							 BuildAssistant::TERRAIN_RESTRICTIONS |
-																							 BuildAssistant::NO_OBJECT_OVERLAP,
-																							 nullptr, m_player ) == LBC_OK;
+					valid = isLegal(newPos, BuildAssistant::CLEAR_PATH | BuildAssistant::TERRAIN_RESTRICTIONS |
+						BuildAssistant::NO_OBJECT_OVERLAP);
 					if (valid) break;
 					if( TheGlobalData->m_debugSupplyCenterPlacement )
 						DEBUG_LOG(("buildBySupplies -- Fail at (%.2f,%.2f)", newPos.x, newPos.y));
@@ -2333,20 +2351,14 @@ void AIPlayer::buildBySupplies(Int minimumCash, const AsciiString& thingName)
 				for (yPos = location.y-offset; yPos <= location.y+offset; yPos+=PATHFIND_CELL_SIZE_F) {
 					newPos.x = xPos;
 					newPos.y = yPos;
-					valid = TheBuildAssistant->isLocationLegalToBuild( &newPos, tTemplate, angle,
-																							 BuildAssistant::CLEAR_PATH |
-																							 BuildAssistant::TERRAIN_RESTRICTIONS |
-																							 BuildAssistant::NO_OBJECT_OVERLAP,
-																							 nullptr, m_player ) == LBC_OK;
+					valid = isLegal(newPos, BuildAssistant::CLEAR_PATH | BuildAssistant::TERRAIN_RESTRICTIONS |
+						BuildAssistant::NO_OBJECT_OVERLAP);
 					if (valid) break;
 					if( TheGlobalData->m_debugSupplyCenterPlacement )
 						DEBUG_LOG(("buildBySupplies -- Fail at (%.2f,%.2f)", newPos.x, newPos.y));
 					newPos.x = xPos+posOffset;
-					valid = TheBuildAssistant->isLocationLegalToBuild( &newPos, tTemplate, angle,
-																							 BuildAssistant::CLEAR_PATH |
-																							 BuildAssistant::TERRAIN_RESTRICTIONS |
-																							 BuildAssistant::NO_OBJECT_OVERLAP,
-																							 nullptr, m_player ) == LBC_OK;
+					valid = isLegal(newPos, BuildAssistant::CLEAR_PATH | BuildAssistant::TERRAIN_RESTRICTIONS |
+						BuildAssistant::NO_OBJECT_OVERLAP);
 					if (valid) break;
 					if( TheGlobalData->m_debugSupplyCenterPlacement )
 						DEBUG_LOG(("buildBySupplies -- Fail at (%.2f,%.2f)", newPos.x, newPos.y));
@@ -2482,17 +2494,14 @@ Bool AIPlayer::calcClosestConstructionZoneLocation( const ThingTemplate *constru
 // ------------------------------------------------------------------------------------------------
 void AIPlayer::buildSpecificBuildingNearestTeam( const AsciiString &thingName, const Team *team )
 {
-	const ThingTemplate *tTemplate = TheThingFactory->findTemplate( thingName );
+	if (team)
+		buildSpecificBuildingNearPosition(thingName, team->getEstimateTeamPosition());
+}
 
-	if( !tTemplate || !team )
-	{
-		//Assert will already happen in the failed findTemplate call.
-		return;
-	}
-
-	//From the team's location, find the most valid build location.
-	const Coord3D *location = team->getEstimateTeamPosition();
-	if( !location )
+void AIPlayer::buildSpecificBuildingNearPosition(const AsciiString &thingName, const Coord3D *location)
+{
+	const ThingTemplate *tTemplate = TheThingFactory->findTemplate(thingName);
+	if (!tTemplate || !location)
 	{
 		return;
 	}
@@ -2505,10 +2514,11 @@ void AIPlayer::buildSpecificBuildingNearestTeam( const AsciiString &thingName, c
 
 	Real angle = tTemplate->getPlacementViewAngle();
 
- 	// validate the the position to build at is valid
-	Bool valid=false;
+	// Accept the requested site if there is room, otherwise look nearby.
 	Coord3D newPos = *location;
-	if( TheBuildAssistant->isLocationLegalToBuild( location, tTemplate, angle, BuildAssistant::NO_OBJECT_OVERLAP, nullptr, m_player ) != LBC_OK )
+	Bool valid = TheBuildAssistant->isLocationLegalToBuild(location, tTemplate, angle,
+		BuildAssistant::NO_OBJECT_OVERLAP, nullptr, m_player) == LBC_OK;
+	if (!valid)
 	{
 		// Warn.
 		AsciiString bldgName = tTemplate->getName();
@@ -2583,7 +2593,7 @@ void AIPlayer::buildSpecificBuildingNearestTeam( const AsciiString &thingName, c
 // ------------------------------------------------------------------------------------------------
 /** Find a supply center we haven't built a supply depot near yet. */
 // ------------------------------------------------------------------------------------------------
-Object *AIPlayer::findSupplyCenter(Int minimumCash)
+Object *AIPlayer::findSupplyCenter(Int minimumCash, Bool ownBaseOnly)
 {
 	Object *bestSupplyWarehouse = nullptr;
 	Real bestDistSqr = 0;
@@ -2627,7 +2637,8 @@ Object *AIPlayer::findSupplyCenter(Int minimumCash)
 					// We already have a supply center.
 					continue;
 				}
-				if (isSupplySourceOfAlly(obj) || isCloserToEnemy(obj->getPosition()))
+				if (isSupplySourceOfAlly(obj) || isCloserToEnemy(obj->getPosition()) ||
+					(ownBaseOnly && (!isInOwnBase(obj->getPosition()) || !isLocationSafe(obj->getPosition(), obj->getTemplate()))))
 					continue;
 
 				Real dx, dy;
@@ -4402,6 +4413,23 @@ static Bool isInBaseArea( Int startNdx, const Coord3D *pos )
 	return (inner && inner->pointInTrigger( point )) || (outer && outer->pointInTrigger( point ));
 }
 
+Bool AIPlayer::isInOwnBase( const Coord3D *pos ) const
+{
+	return isOnBaseLevel( pos ) && isInBaseArea( m_player->getMpStartIndex(), pos ) &&
+		sqr( pos->x - m_baseCenter.x ) + sqr( pos->y - m_baseCenter.y ) <= sqr( m_baseRadius * 1.5f );
+}
+
+Bool AIPlayer::hasPlannedSupplyCenter() const
+{
+	for( BuildListInfo *info = m_player->getBuildList(); info; info = info->getNext() )
+	{
+		const ThingTemplate *tTemplate = TheThingFactory->findTemplate( info->getTemplateName() );
+		if( tTemplate && tTemplate->isKindOf( KINDOF_FS_SUPPLY_CENTER ) && info->isPriorityBuild() && info->isBuildable() && info->getObjectID() == INVALID_ID )
+			return TRUE;
+	}
+	return FALSE;
+}
+
 static void findWorkerOrWorkerFactory( Object *obj, void *userData )
 {
 	Bool *isFound = (Bool *)userData;
@@ -5172,6 +5200,71 @@ static Bool maverickIsSafeHub( const Object *hub, const AIInfluenceMap &influenc
 	return influence.enemyAt( pos->x, pos->y ) <= influence.friendAt( pos->x, pos->y );
 }
 
+// GeneralsX @feature Codex 16/12/2026 Reinvest in a faction's renewable income as the match progresses.
+void AIPlayer::investInSecondaryIncome()
+{
+	const UnsignedInt minute = TheGameLogic->getFrame() / (60u * LOGICFRAMES_PER_SECOND);
+	if (minute < 4 || !m_baseCenterSet || TheGameLogic->isInSinglePlayerGame())
+		return;
+
+	// A production exit or an evacuation can leave a hacker idle.
+	for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+	{
+		if (obj->getTeam() == m_player->getDefaultTeam() && obj->isKindOf(KINDOF_MONEY_HACKER) &&
+			!obj->isEffectivelyDead() && !obj->getContainedBy() && obj->getAI() && obj->getAI()->isIdle())
+			obj->getAI()->aiHackInternet(CMD_FROM_AI);
+	}
+
+	const auto isIncomeStructure = [](const ThingTemplate *tmpl) {
+		return tmpl->isKindOf(KINDOF_FS_BLACK_MARKET) || tmpl->isKindOf(KINDOF_FS_SUPPLY_DROPZONE);
+	};
+	const Int incomeStructures = m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_FS_BLACK_MARKET), KINDOFMASK_NONE) +
+		m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_FS_SUPPLY_DROPZONE), KINDOFMASK_NONE);
+	const Int target = minute >= 12 ? 5 : 1 + Int(minute - 4) / 2;
+	const UnsignedInt cash = m_player->getMoney()->countMoney();
+	// Once existing sources run dry, spend available funds on renewable income.
+	const UnsignedInt reserve = isOutOfSupplies() ? 0 : 500;
+	Object *builder = nullptr;
+
+	for (const ThingTemplate *income = TheThingFactory->firstTemplate(); income; income = income->friend_getNextTemplate())
+	{
+		const Bool isHacker = income->isKindOf(KINDOF_MONEY_HACKER);
+		if ((!isHacker && !isIncomeStructure(income)) || !m_player->canBuild(income))
+			continue;
+
+		if (cash < UnsignedInt(income->calcCostToBuild(m_player)) + reserve)
+			continue;
+
+		if (isHacker)
+		{
+			if (m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_MONEY_HACKER), KINDOFMASK_NONE) < 2*target &&
+				queueMaverickDefaultTeamUnit(income))
+				return;
+			continue;
+		}
+
+		if (incomeStructures >= target)
+			continue;
+		for (BuildListInfo *info = m_player->getBuildList(); info; info = info->getNext())
+		{
+			const ThingTemplate *planned = TheThingFactory->findTemplate(info->getTemplateName());
+			if (planned && isIncomeStructure(planned) && info->isPriorityBuild() &&
+				info->isBuildable() && info->getObjectID() == INVALID_ID)
+				return;
+		}
+
+		if (!builder)
+			builder = findDozer(&m_baseCenter);
+		if (!builder)
+			return;
+		if (TheBuildAssistant->canMakeUnit(builder, income) == CANMAKE_OK && isLocationSafe(&m_baseCenter, income))
+		{
+			buildSpecificBuildingNearPosition(income->getName(), &m_baseCenter);
+			return;
+		}
+	}
+}
+
 void AIPlayer::doAdaptiveEconomy()
 {
 	if( m_player == nullptr || !m_player->isPlayableSide() )
@@ -5188,6 +5281,8 @@ void AIPlayer::doAdaptiveEconomy()
 		queueNextSupplyCenter();
 	if( isSavingForSupplyCenter() )
 		return;
+
+	investInSecondaryIncome();
 
 	// GeneralsX @feature fbraz3 01/12/2026 Actively build China Speaker/Propaganda Towers near production/choke hubs
 	if( m_baseCenterSet && m_player->getMoney()->countMoney() >= 800 )

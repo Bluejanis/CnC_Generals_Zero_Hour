@@ -1033,6 +1033,16 @@ Bool AIPlayer::isSupplySourceSafe( Int minSupplies )
 
 //-------------------------------------------------------------------------------------------------
 /** Is this location safe for building this thing? */
+// GeneralsX @bugfix Codex 16/12/2026 Harmless effects such as spy satellite markers do not threaten construction.
+class PartitionFilterConstructionThreat : public PartitionFilter
+{
+public:
+	Bool allow(Object *obj) override
+	{
+		return obj->isKindOf(KINDOF_CAN_ATTACK) || obj->isKindOf(KINDOF_STRUCTURE) || obj->isKindOf(KINDOF_MINE);
+	}
+};
+
 //-------------------------------------------------------------------------------------------------
 Bool AIPlayer::isLocationSafe(const Coord3D *pos, const ThingTemplate *tthing )
 {
@@ -1062,7 +1072,9 @@ Bool AIPlayer::isLocationSafe(const Coord3D *pos, const ThingTemplate *tthing )
 
 	PartitionFilter *filters[16];
 	Int numFilters = 0;
-
+	PartitionFilterConstructionThreat filterThreat;
+	if (isSkirmishAI() && !TheGameLogic->isInSinglePlayerGame())
+		filters[numFilters++] = &filterThreat;
 	filters[numFilters++] = &filterTeam;
 	filters[numFilters++] = &filterAlive;
 	filters[numFilters++] = &filterStealth;

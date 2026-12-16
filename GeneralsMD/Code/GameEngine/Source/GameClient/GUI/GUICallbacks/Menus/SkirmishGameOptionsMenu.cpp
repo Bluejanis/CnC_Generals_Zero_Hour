@@ -462,6 +462,8 @@ void reallyDoStart()
 	TheWritableGlobalData->m_skirmishTickRate = prefs.getSkirmishTickRate();
 
   TheWritableGlobalData->m_mapName = TheSkirmishGameInfo->getMap();
+  // GeneralsX @bugfix Codex 16/12/2026 Give each new skirmish its own seed.
+  TheSkirmishGameInfo->setSeed(GetTickCount());
   TheSkirmishGameInfo->startGame(0);
 
 		Bool isSkirmish = TRUE;
@@ -1341,7 +1343,6 @@ void SkirmishGameOptionsMenuInit( WindowLayout *layout, void *userData )
 	TheSkirmishGameInfo->setSlot(1, gSlot);
 
 	ParseAsciiStringToGameInfo(TheSkirmishGameInfo, prefs.getSlotList());
-	TheSkirmishGameInfo->setSeed(GetTickCount());
 
 	UnsignedInt isPreorder = 0;
 	GetUnsignedIntFromRegistry("", "Preorder", isPreorder);

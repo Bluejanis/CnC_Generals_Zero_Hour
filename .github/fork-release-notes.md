@@ -6,7 +6,10 @@ All players need this release, otherwise matches with AI players go out of sync.
 
 - AI players build defenses where the closest enemies enter their base, for example at the side ramps on Defcon 6. Before, these defenses followed path markers that many maps do not have.
 - AI players keep their buildings and defenses on the level of their base, if there is space. In small bases, such as the top and bottom of Defcon 6, they built many of them down in the open.
-- AI players of the USA and China build the first power plant before the barracks, so their first supply center starts about 10 seconds earlier.
+- GLA AI starts with a Supply Stash. USA and China AI start with power, send the second dozer to build the barracks, and use the first dozer for the first Supply Center when power is ready. A safe second supply inside the base can support another early Supply Center.
+- AI construction safety ignores harmless effects such as Spy Satellite markers. One of these markers prevented a China ally from building in its own base on Defcon 6.
+- Maverick armies invest in renewable income as the match progresses, using hackers, Supply Drop Zones, or Black Markets according to faction.
+- Starting a new skirmish or an online match with one human player refreshes the random seed.
 
 ## New in 1.6.1
 

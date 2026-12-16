@@ -570,7 +570,21 @@ void NGMPGame::launchGame(void)
 		GameMessage* msg = TheMessageStream->appendMessage(GameMessage::MSG_NEW_GAME);
 		msg->appendIntegerArgument(GAME_INTERNET);
 
-		InitRandom(getSeed());
+		// GeneralsX @bugfix Codex 16/12/2026 A solo online rematch can reroll without a peer seed exchange.
+		Int humanSlots = 0;
+		for (Int i = 0; i < MAX_SLOTS; ++i)
+		{
+			const GameSlot *slot = getConstSlot(i);
+			if (slot && slot->isHuman())
+				++humanSlots;
+		}
+		UnsignedInt seed = getSeed();
+		if (humanSlots == 1 && amIHost())
+		{
+			const auto now = std::chrono::steady_clock::now().time_since_epoch();
+			seed = static_cast<UnsignedInt>(std::chrono::duration_cast<std::chrono::milliseconds>(now).count());
+		}
+		InitRandom(seed);
 	}
 
 	NGMP_OnlineServices_LobbyInterface* pLobbyInterface = NGMP_OnlineServicesManager::GetInterface<NGMP_OnlineServices_LobbyInterface>();

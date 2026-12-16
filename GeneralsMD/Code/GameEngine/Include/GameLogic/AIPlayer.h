@@ -194,7 +194,7 @@ public:
 	void setAIDifficulty(GameDifficulty difficulty) {m_difficulty = difficulty;}
 	Bool isMaverickAI() const { return m_isMaverickAI; }
 	void setMaverickAI(Bool isMaverick) { m_isMaverickAI = isMaverick; }
-	void buildBySupplies(Int minimumCash, const AsciiString &thingName ); ///< Builds a building by supplies.
+	void buildBySupplies(Int minimumCash, const AsciiString &thingName, Bool ownBaseOnly = FALSE ); ///< Builds a building by supplies.
 	void buildSpecificBuildingNearestTeam( const AsciiString &thingName, const Team *team );
 	Bool buildUpgrade(const AsciiString &upgrade ); ///< Builds an upgrade.
 	/// A team is about to be destroyed.
@@ -208,6 +208,8 @@ public:
 	/// Is this place clearly closer to an enemy than to our team?
 	Bool isCloserToEnemy( const Coord3D *pos ) const;
 	Bool isOnBaseLevel( const Coord3D *pos ) const; ///< Bases can be on a plateau or in a valley.
+	Bool isInOwnBase( const Coord3D *pos ) const;
+	Bool hasPlannedSupplyCenter() const;
 	/// Is there no supply center left with supplies to collect?
 	Bool isOutOfSupplies() const;
 	/// Without income, the next supply center comes before new units.
@@ -266,7 +268,7 @@ protected:
  	void queueSupplyTruck();
 	void updateBridgeRepair();
 	Bool dozerInQueue();
-	Object *findSupplyCenter(Int minSupplies);
+	Object *findSupplyCenter(Int minSupplies, Bool ownBaseOnly = FALSE);
 	void queueNextSupplyCenter();
 	static void getPlayerStructureBounds(Region2D *bounds, Int playerNdx, Bool conservative = FALSE );
 	void doScouting();
@@ -278,6 +280,8 @@ protected:
 	void queueScout();
 	const ThingTemplate *cheapestScoutTemplate();
 	void doAdaptiveEconomy();
+	void investInSecondaryIncome();
+	void buildSpecificBuildingNearPosition(const AsciiString &thingName, const Coord3D *location);
 	void rebuildInfluence();
 	void doTactics();
 	void doRetreats();
