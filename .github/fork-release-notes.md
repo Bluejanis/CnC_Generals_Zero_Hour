@@ -1,17 +1,17 @@
 Unofficial GeneralsX Zero Hour build based on GeneralsX 1.5.0.
 
-This build from 2026-12-16 replaces the 1.6.0 build from 2026-12-15. The options menu shows the date of your build. All players need this build, otherwise matches with allied AI players go out of sync.
+All players need this release, otherwise matches with allied AI players go out of sync.
 
-## New in the build from 2026-12-16
+## New in 1.6.1
 
-- AI players leave the supplies of their allies alone. They no longer build at supplies that an ally uses or that are closer to the base of an ally.
+- AI players share the supplies of a map better with their allies. They no longer build at supplies that an ally uses or that are in the base of an ally. Supplies outside of the bases are free for everyone. If an ally has neither a command center nor a worker left, the AI may use the unused supplies in that base.
+
+## New in 1.6.0
+
 - "Load Game" also works in online lobbies that record statistics.
 - The player list in the lobby shows all AI players, including Maverick Army, without scrolling.
 - After a lost connection in an online match, all players return to the lobby list and are told that the match was saved and how to continue it.
 - Linux download (Flatpak).
-
-## New in 1.6.0
-
 - Multiplayer savegames: save a match in the quit menu, then continue it with "Load Game" in a lobby. The save is copied to every player who needs it. In the online lobby this only happens in lobbies with a password.
 - Custom maps are copied to the other players in the lobby, before the host starts the match. If a player has a different version of the map, that version is moved to the `MapBackups` folder in the user data of the game.
 - If the connection to a player is lost, the match is saved automatically. After the score screen, the host's LAN lobby reopens with this save and the other players join it again.

@@ -69,6 +69,7 @@
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
 #include "GameLogic/PartitionManager.h"
+#include "GameLogic/PolygonTrigger.h"
 
 
 #define SUPPLY_CENTER_CLOSE_DIST (20*PATHFIND_CELL_SIZE_F)
@@ -4364,6 +4365,30 @@ static Bool maverickStartPositionLoc( Int startNdx, Coord3D *pos )
 	return TRUE;
 }
 
+// The map marks the base of each start position with two areas.
+static Bool isInBaseArea( Int startNdx, const Coord3D *pos )
+{
+	AsciiString name;
+	name.format( "%s%d", INNER_PERIMETER, startNdx + 1 );
+	const PolygonTrigger *inner = TheTerrainLogic->getTriggerAreaByName( name );
+	name.format( "%s%d", OUTER_PERIMETER, startNdx + 1 );
+	const PolygonTrigger *outer = TheTerrainLogic->getTriggerAreaByName( name );
+	if( inner == nullptr && outer == nullptr )
+		return TRUE; // This map does not tell, so the caller can only compare distances.
+
+	ICoord3D point;
+	point.x = REAL_TO_INT( pos->x );
+	point.y = REAL_TO_INT( pos->y );
+	point.z = 0;
+	return (inner && inner->pointInTrigger( point )) || (outer && outer->pointInTrigger( point ));
+}
+
+static Bool canRebuildBase( Player *player )
+{
+	return player->countObjects( MAKE_KINDOF_MASK(KINDOF_COMMANDCENTER), KINDOFMASK_NONE ) > 0 ||
+		player->countObjects( MAKE_KINDOF_MASK(KINDOF_DOZER), KINDOFMASK_NONE ) > 0;
+}
+
 // GeneralsX @bugfix Bluejanis 15/12/2026 The AI took the supplies of its own team.
 Bool AIPlayer::isSupplySourceOfAlly( const Object *supplySource ) const
 {
@@ -4393,8 +4418,10 @@ Bool AIPlayer::isSupplySourceOfAlly( const Object *supplySource ) const
 			continue;
 
 		Coord3D start;
+		// The base areas of neighbors can overlap, then the closer base counts.
 		if( maverickStartPositionLoc( player->getMpStartIndex(), &start ) &&
-				sqr( pos->x - start.x ) + sqr( pos->y - start.y ) < ownDistSqr )
+				sqr( pos->x - start.x ) + sqr( pos->y - start.y ) < ownDistSqr &&
+				isInBaseArea( player->getMpStartIndex(), pos ) && canRebuildBase( player ) )
 			return TRUE;
 	}
 	return FALSE;
