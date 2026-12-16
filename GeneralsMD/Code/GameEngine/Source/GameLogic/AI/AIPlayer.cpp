@@ -4383,10 +4383,28 @@ static Bool isInBaseArea( Int startNdx, const Coord3D *pos )
 	return (inner && inner->pointInTrigger( point )) || (outer && outer->pointInTrigger( point ));
 }
 
-static Bool canRebuildBase( Player *player )
+static void findWorkerOrWorkerFactory( Object *obj, void *userData )
 {
-	return player->countObjects( MAKE_KINDOF_MASK(KINDOF_COMMANDCENTER), KINDOFMASK_NONE ) > 0 ||
-		player->countObjects( MAKE_KINDOF_MASK(KINDOF_DOZER), KINDOFMASK_NONE ) > 0;
+	Bool *isFound = (Bool *)userData;
+	if( *isFound || obj->isEffectivelyDead() )
+		return;
+
+	// The hole of a destroyed GLA building produces a worker to rebuild it.
+	*isFound = obj->isKindOf( KINDOF_DOZER ) || obj->isKindOf( KINDOF_REBUILD_HOLE );
+	const CommandSet *commandSet = TheControlBar->findCommandSet( obj->getCommandSetString() );
+	for( Int i = 0; commandSet && i < MAX_COMMANDS_PER_SET && !*isFound; ++i )
+	{
+		const CommandButton *button = commandSet->getCommandButton( i );
+		*isFound = button && button->getCommandType() == GUI_COMMAND_UNIT_BUILD &&
+			button->getThingTemplate() && button->getThingTemplate()->isKindOf( KINDOF_DOZER );
+	}
+}
+
+static Bool canRebuildBase( const Player *player )
+{
+	Bool isFound = FALSE;
+	player->iterateObjects( findWorkerOrWorkerFactory, &isFound );
+	return isFound;
 }
 
 // GeneralsX @bugfix Bluejanis 15/12/2026 The AI took the supplies of its own team.

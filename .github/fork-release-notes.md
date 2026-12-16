@@ -4,7 +4,7 @@ All players need this release, otherwise matches with allied AI players go out o
 
 ## New in 1.6.1
 
-- AI players share the supplies of a map better with their allies. They no longer build at supplies that an ally uses or that are in the base of an ally. Supplies outside of the bases are free for everyone. If an ally has neither a command center nor a worker left, the AI may use the unused supplies in that base.
+- AI players share the supplies of a map better with their allies. They no longer build at supplies that an ally uses or that are in the base of an ally. Supplies outside of the bases are free for everyone. If an ally has no worker left and no building that can produce one, the AI may use the unused supplies in that base.
 
 ## New in 1.6.0
 
