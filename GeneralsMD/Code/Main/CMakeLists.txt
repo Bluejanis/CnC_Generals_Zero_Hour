@@ -190,6 +190,12 @@ if(MSVC)
         RTS.RC
     )
     set_source_files_properties(RTS.RC PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/app.manifest;${CMAKE_CURRENT_SOURCE_DIR}/Generals.ico")
+
+    # GeneralsX @build Bluejanis 16/12/2026 Version and publisher in the file properties
+    include("${CMAKE_SOURCE_DIR}/.git-override.cmake")
+    string(REPLACE "." "," EXE_VERSION_NUMBERS "${GENERALS_GIT_OVERRIDE_RELEASE_VERSION}.0")
+    configure_file(Version.rc.in Version.rc @ONLY)
+    target_sources(z_generals PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/Version.rc")
 endif()
 
 # Strip debug symbols to separate file for MinGW Release builds
