@@ -334,25 +334,63 @@ static UnicodeString formatMoneyForStartingCashComboBox( const Money & moneyAmou
   return rtn;
 }
 
-// GeneralsX @feature Codex 16/12/2026 Add the match rule to the installed menu layouts.
-GameWindow *CreateNoRushComboBox(GameWindow *anchor, NoRushPlacement placement, Int minutes)
+// The retail menu definitions use a 104-pixel Starting Cash combo at an 800-pixel layout width.
+void MakeRoomForNoRushInOptionsRow(GameWindow *startingCash, GameWindow *cashLabel,
+	GameWindow *followingControl, Int shiftAt800Width)
 {
-	if (!anchor)
+	if (!startingCash || !cashLabel || !followingControl)
+		return;
+
+	Int x, y, width, height;
+	startingCash->winGetPosition(&x, &y);
+	startingCash->winGetSize(&width, &height);
+	const Int shift = shiftAt800Width * width / 104;
+	const Int nextControlX = x - shift + 2 * (width + width / 25);
+
+	Int controlX, controlY, controlWidth, controlHeight;
+	followingControl->winGetPosition(&controlX, &controlY);
+	followingControl->winGetSize(&controlWidth, &controlHeight);
+	followingControl->winSetSize(controlX + controlWidth - nextControlX, controlHeight);
+	followingControl->winSetPosition(nextControlX, controlY);
+
+	Int labelX, labelY;
+	cashLabel->winGetPosition(&labelX, &labelY);
+	cashLabel->winSetPosition(labelX - shift, labelY);
+	startingCash->winSetPosition(x - shift, y);
+}
+
+static void copyComboAppearance(GameWindow *destination, GameWindow *source)
+{
+	auto *to = destination->winGetInstanceData();
+	const auto *from = source->winGetInstanceData();
+	std::copy_n(from->m_enabledDrawData, MAX_DRAW_DATA, to->m_enabledDrawData);
+	std::copy_n(from->m_disabledDrawData, MAX_DRAW_DATA, to->m_disabledDrawData);
+	std::copy_n(from->m_hiliteDrawData, MAX_DRAW_DATA, to->m_hiliteDrawData);
+	to->m_enabledText = from->m_enabledText;
+	to->m_disabledText = from->m_disabledText;
+	to->m_hiliteText = from->m_hiliteText;
+	to->m_imageOffset = from->m_imageOffset;
+	const UnsignedInt visualStatus = WIN_STATUS_IMAGE | WIN_STATUS_BORDER;
+	destination->winClearStatus(visualStatus);
+	destination->winSetStatus(source->winGetStatus() & visualStatus);
+	destination->winSetDrawFunc(source->winGetDrawFunc());
+	destination->winSetFont(source->winGetFont());
+}
+
+// GeneralsX @feature Codex 16/12/2026 Use the Starting Cash combo's appearance for the adjacent match rule.
+GameWindow *CreateNoRushComboBox(GameWindow *startingCash, Int minutes)
+{
+	if (!startingCash)
 		return nullptr;
 
 	Int x, y, width, height;
-	anchor->winGetPosition(&x, &y);
-	anchor->winGetSize(&width, &height);
-	if (placement == NoRushPlacement::Above)
-		y -= height;
-	else if (placement == NoRushPlacement::Below)
-		y += height;
-	else
-		x += width + width / 25;
+	startingCash->winGetPosition(&x, &y);
+	startingCash->winGetSize(&width, &height);
+	x += width + width / 25;
 
 	WinInstanceData appearance;
 	appearance.m_style = GWS_COMBO_BOX | GWS_MOUSE_TRACK | GWS_TAB_STOP;
-	appearance.m_font = anchor->winGetFont();
+	appearance.m_font = startingCash->winGetFont();
 
 	// The window manager takes ownership of the temporary entry and list definitions.
 	ComboBoxData data = {};
@@ -364,7 +402,7 @@ GameWindow *CreateNoRushComboBox(GameWindow *anchor, NoRushPlacement placement, 
 	data.listboxData->columns = 1;
 	data.listboxData->forceSelect = TRUE;
 
-	GameWindow *combo = TheWindowManager->gogoGadgetComboBox(anchor->winGetParent(),
+	GameWindow *combo = TheWindowManager->gogoGadgetComboBox(startingCash->winGetParent(),
 		WIN_STATUS_ENABLED | WIN_STATUS_ACTIVE, x, y, width, height,
 		&appearance, &data, appearance.m_font, TRUE);
 	if (!combo)
@@ -374,6 +412,11 @@ GameWindow *CreateNoRushComboBox(GameWindow *anchor, NoRushPlacement placement, 
 		return nullptr;
 	}
 
+	copyComboAppearance(combo, startingCash);
+	copyComboAppearance(GadgetComboBoxGetDropDownButton(combo), GadgetComboBoxGetDropDownButton(startingCash));
+	copyComboAppearance(GadgetComboBoxGetEditBox(combo), GadgetComboBoxGetEditBox(startingCash));
+	copyComboAppearance(GadgetComboBoxGetListBox(combo), GadgetComboBoxGetListBox(startingCash));
+	combo->winSetOwner(startingCash->winGetOwner());
 	combo->winSetWindowId(TheNameKeyGenerator->nameToKey("GeneralsX:ComboBoxNoRush"));
 	const Color textColor = combo->winGetEnabledTextColor();
 	GadgetComboBoxAddEntry(combo, UnicodeString(L"No Rush: Off"), textColor);

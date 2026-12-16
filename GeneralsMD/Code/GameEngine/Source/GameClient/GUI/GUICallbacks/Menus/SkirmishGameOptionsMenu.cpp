@@ -1089,7 +1089,22 @@ void InitSkirmishGameGadgets()
   comboBoxStartingCash = TheWindowManager->winGetWindowFromId( parentSkirmishGameOptions, comboBoxStartingCashID );
   DEBUG_ASSERTCRASH(comboBoxStartingCash, ("Could not find the comboBoxStartingCash"));
   PopulateStartingCashComboBox(comboBoxStartingCash, TheSkirmishGameInfo );
-  comboBoxNoRush = CreateNoRushComboBox(comboBoxStartingCash, NoRushPlacement::Below, TheSkirmishGameInfo->getNoRushMinutes());
+  // The retail Skirmish layout leaves the Starting Cash label unnamed.
+  GameWindow *cashLabel = nullptr;
+  const UnicodeString startingMoneyLabel = TheGameText->fetch("GUI:StartingMoney");
+  if (comboBoxStartingCash)
+  {
+    for (GameWindow *window = comboBoxStartingCash->winGetParent()->winGetChild(); window; window = window->winGetNext())
+    {
+      if ((window->winGetStyle() & GWS_STATIC_TEXT) && GadgetStaticTextGetText(window) == startingMoneyLabel)
+      {
+        cashLabel = window;
+        break;
+      }
+    }
+  }
+  MakeRoomForNoRushInOptionsRow(comboBoxStartingCash, cashLabel, checkBoxLimitSuperweapons, 34);
+  comboBoxNoRush = CreateNoRushComboBox(comboBoxStartingCash, TheSkirmishGameInfo->getNoRushMinutes());
 
 	textEntryPlayerNameID = TheNameKeyGenerator->nameToKey( "SkirmishGameOptionsMenu.wnd:TextEntryPlayerName" );
   textEntryPlayerName = TheWindowManager->winGetWindowFromId( nullptr, textEntryPlayerNameID );

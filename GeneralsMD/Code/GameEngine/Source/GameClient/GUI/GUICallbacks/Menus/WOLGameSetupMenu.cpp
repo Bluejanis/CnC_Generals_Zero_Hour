@@ -1472,9 +1472,17 @@ void InitWOLGameGadgets()
 #if defined(SAGE_USE_NGMP)
   if (TheNGMPGame)
   {
-    GameWindow *mapPreviewLabel = TheWindowManager->winGetWindowFromId(parentWOLGameSetup,
-        NAMEKEY("GameSpyGameOptionsMenu.wnd:StaticTextMapPreview"));
-    comboBoxNoRush = CreateNoRushComboBox(mapPreviewLabel, NoRushPlacement::Above, TheNGMPGame->getLobbyNoRushMinutes());
+    GameWindow *cashLabel = TheWindowManager->winGetWindowFromId(parentWOLGameSetup,
+        NAMEKEY("GameSpyGameOptionsMenu.wnd:StartingCashLabel"));
+    MakeRoomForNoRushInOptionsRow(comboBoxStartingCash, cashLabel, checkBoxUseStats, 26);
+    if (checkBoxLimitSuperweapons && comboBoxStartingCash)
+    {
+      Int x, y, cashWidth, cashHeight;
+      checkBoxLimitSuperweapons->winGetPosition(&x, &y);
+      comboBoxStartingCash->winGetSize(&cashWidth, &cashHeight);
+      checkBoxLimitSuperweapons->winSetPosition(x - cashWidth * 23 / 104, y);
+    }
+    comboBoxNoRush = CreateNoRushComboBox(comboBoxStartingCash, TheNGMPGame->getLobbyNoRushMinutes());
     if (comboBoxNoRush)
       comboBoxNoRush->winEnable(TheNGMPGame->amIHost() && !MultiplayerSave::hasSelectedSave(*TheNGMPGame));
   }

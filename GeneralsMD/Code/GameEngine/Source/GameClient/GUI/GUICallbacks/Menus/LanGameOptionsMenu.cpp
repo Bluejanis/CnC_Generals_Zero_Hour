@@ -738,7 +738,7 @@ void InitLanGameGadgets()
   comboBoxStartingCash = TheWindowManager->winGetWindowFromId( parentLanGameOptions, comboBoxStartingCashID );
   DEBUG_ASSERTCRASH(comboBoxStartingCash, ("Could not find the comboBoxStartingCash"));
 	PopulateStartingCashComboBox(comboBoxStartingCash, TheLAN->GetMyGame());
-	comboBoxNoRush = CreateNoRushComboBox(comboBoxStartingCash, NoRushPlacement::Beside, TheLAN->GetMyGame()->getNoRushMinutes());
+	comboBoxNoRush = CreateNoRushComboBox(comboBoxStartingCash, TheLAN->GetMyGame()->getNoRushMinutes());
 
 	Int localSlotNum = TheLAN->GetMyGame()->getLocalSlotNum();
 	DEBUG_ASSERTCRASH(localSlotNum >= 0, ("Bad slot number!"));
