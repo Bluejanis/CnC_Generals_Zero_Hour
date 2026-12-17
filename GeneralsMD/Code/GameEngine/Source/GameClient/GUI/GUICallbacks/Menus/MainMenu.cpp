@@ -40,6 +40,26 @@
 #include "Common/NameKeyGenerator.h"
 #include "Common/RandomValue.h"
 #include "Common/OptionPreferences.h"
+#if defined(__APPLE__)
+#include <SDL3/SDL.h>
+
+static void showMultiplayerAccessHelp()
+{
+	OptionPreferences preferences;
+	if (preferences.getBool("MultiplayerAccessHelpShown", FALSE))
+		return;
+
+	if (SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "GeneralsX multiplayer",
+		"Choose Allow if macOS asks about incoming connections or local network access.\n\n"
+		"If connections fail, open System Settings > Network > Firewall > Options and allow "
+		"incoming connections for GeneralsXZH. Keep the firewall on.\n\n"
+		"For LAN games, also check Privacy & Security > Local Network.", nullptr))
+	{
+		preferences.setBool("MultiplayerAccessHelpShown", TRUE);
+		preferences.write();
+	}
+}
+#endif
 #include "Common/version.h"
 #include "Common/GameLOD.h"
 #include "GameClient/AnimateWindowManager.h"
@@ -1944,6 +1964,9 @@ WindowMsgHandledType MainMenuSystem( GameWindow *window, UnsignedInt msg,
 			{
 				if(dontAllowTransitions)
 					break;
+#if defined(__APPLE__)
+				showMultiplayerAccessHelp();
+#endif
 
 #if defined(SAGE_USE_NGMP) && defined(SAGE_UPDATE_CHECK)
 				// GeneralsX @feature fbraz3 07/10/2026 Require latest game version and gate Online button until update check finishes
@@ -1998,6 +2021,9 @@ WindowMsgHandledType MainMenuSystem( GameWindow *window, UnsignedInt msg,
 			{
 				if(dontAllowTransitions)
 					break;
+#if defined(__APPLE__)
+				showMultiplayerAccessHelp();
+#endif
 				dontAllowTransitions = TRUE;
 				buttonPushed = TRUE;
 				dropDownWindows[DROPDOWN_MULTIPLAYER]->winHide(FALSE);

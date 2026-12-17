@@ -239,6 +239,8 @@ cat > "${CONTENTS_DIR}/Info.plist" <<'PLIST'
     <string>APPL</string>
     <key>LSMinimumSystemVersion</key>
     <string>15.0</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>GeneralsX uses your local network to find multiplayer games and connect to other players.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
 </dict>
