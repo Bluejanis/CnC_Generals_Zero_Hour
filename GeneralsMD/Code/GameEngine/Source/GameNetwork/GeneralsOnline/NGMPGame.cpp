@@ -226,10 +226,13 @@ void NGMPGame::UpdateSlotsFromCurrentLobby()
 			}
 
 			UnicodeString uName = NGMP::UTF8ToUnicode(pLobbyMember.display_name);
+			// Lobby refreshes can report None even after the host assigned a Rush team.
+			const Bool keepRushTeam = slot->getState() == SLOT_RUSH_AI && pLobbyMember.m_SlotState == SLOT_RUSH_AI;
 			slot->setState((SlotState)pLobbyMember.m_SlotState, uName, pLobbyMember.m_SlotIndex);
 
 			slot->setColor(pLobbyMember.color);
-			slot->setTeamNumber(pLobbyMember.team);
+			if (!keepRushTeam)
+				slot->setTeamNumber(pLobbyMember.team);
 			slot->setStartPos(pLobbyMember.startpos);
 			slot->setPlayerTemplate(playerTemplate);
 			slot->setIP(pLobbyMember.m_SlotIndex);
@@ -322,16 +325,45 @@ void NGMPGame::resetLobbyRules()
 	m_lobbyRulesRevision = 0;
 	m_advertisedNoRushMinutes = 0;
 	m_lastLobbyRulesMinutes = 0;
+	m_lastRushTeams = {};
 	m_nextLobbyRulesSend = {};
 	m_lobbyRulesAcknowledgements.clear();
 	setNoRushMinutes(0);
 }
 
+// Zero means a non-Rush slot, one means None, and two through five mean teams 1 through 4.
+NGMPGame::RushTeams NGMPGame::getRushTeams() const
+{
+	RushTeams teams{};
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+		if (m_Slots[i].getState() == SLOT_RUSH_AI)
+			teams[i] = static_cast<uint8_t>(m_Slots[i].getTeamNumber() + 2);
+	return teams;
+}
+
+Bool NGMPGame::applyRushTeams(const uint8_t *teams, Bool &changed)
+{
+	// Wait for the service to report the same slot types before confirming the host's update.
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+		if ((teams[i] != 0) != (m_Slots[i].getState() == SLOT_RUSH_AI) || teams[i] > MAX_SLOTS / 2 + 1)
+			return FALSE;
+
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		if (teams[i] && m_Slots[i].getTeamNumber() != teams[i] - 2)
+		{
+			m_Slots[i].setTeamNumber(teams[i] - 2);
+			changed = TRUE;
+		}
+	}
+	return TRUE;
+}
+
 Bool NGMPGame::hasLobbyRulesAgreement() const
 {
-	if (getLobbyNoRushMinutes() != m_lastLobbyRulesMinutes)
+	if (getLobbyNoRushMinutes() != m_lastLobbyRulesMinutes || getRushTeams() != m_lastRushTeams)
 		return FALSE;
-	if (m_lastLobbyRulesMinutes == 0)
+	if (m_lastLobbyRulesMinutes == 0 && m_lastRushTeams == RushTeams{})
 		return TRUE;
 
 	NetworkMesh *mesh = NGMP_OnlineServicesManager::GetNetworkMesh();
@@ -364,20 +396,24 @@ Bool NGMPGame::updateLobbyMessages()
 
 	const Bool isHost = amIHost();
 	const Int minutes = getLobbyNoRushMinutes();
-	if (isHost && minutes != m_lastLobbyRulesMinutes)
+	const RushTeams teams = getRushTeams();
+	if (isHost && (minutes != m_lastLobbyRulesMinutes || teams != m_lastRushTeams))
 	{
+		m_lastRushTeams = teams;
 		m_lastLobbyRulesMinutes = minutes;
 		++m_lobbyRulesRevision;
 		m_lobbyRulesAcknowledgements.clear();
 		m_nextLobbyRulesSend = {};
 	}
 	const auto now = std::chrono::steady_clock::now();
-	const Bool sendRules = isHost && minutes != 0 && now >= m_nextLobbyRulesSend;
+	const Bool sendRules = isHost && (minutes != 0 || teams != RushTeams{}) && now >= m_nextLobbyRulesSend;
 	if (sendRules)
 		m_nextLobbyRulesSend = now + std::chrono::seconds(1);
 
-	// Wire format: one minute byte, four little-endian revision bytes, eight little-endian lobby ID bytes.
-	uint8_t rules[13] = { static_cast<uint8_t>(minutes) };
+	// Wire format: one minute byte, four little-endian revision bytes, eight little-endian lobby ID bytes, then Rush teams.
+	constexpr Int teamOffset = 13;
+	uint8_t rules[teamOffset + MAX_SLOTS] = { static_cast<uint8_t>(minutes) };
+	std::memcpy(rules + teamOffset, teams.data(), teams.size());
 	for (Int i = 0; i < 4; ++i)
 		rules[1 + i] = static_cast<uint8_t>(m_lobbyRulesRevision >> (8 * i));
 	for (Int i = 0; i < 8; ++i)
@@ -421,7 +457,8 @@ Bool NGMPGame::updateLobbyMessages()
 						revision |= static_cast<uint32_t>(payload[1 + j]) << (8 * j);
 					const Bool saved = MultiplayerSave::hasSelectedSave(*this);
 					if (revision && revision >= m_lobbyRulesRevision &&
-						(saved ? payload[0] == minutes : payload[0] == m_advertisedNoRushMinutes))
+						(saved ? payload[0] == minutes : payload[0] == m_advertisedNoRushMinutes) &&
+						applyRushTeams(payload + teamOffset, rulesChanged))
 					{
 						// A save owns its timer. Returning to the map must restore the creation setting.
 						rulesChanged = rulesChanged || getNoRushMinutes() != m_advertisedNoRushMinutes;

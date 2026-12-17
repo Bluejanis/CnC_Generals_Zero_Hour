@@ -217,9 +217,6 @@ static GameWindow *windowMap = nullptr;
 static GameWindow *checkBoxUseStats = nullptr;
 static GameWindow *checkBoxLimitSuperweapons = nullptr;
 static GameWindow *comboBoxStartingCash = nullptr;
-#if defined(SAGE_USE_NGMP)
-static GameWindow *comboBoxNoRush = nullptr;
-#endif
 static GameWindow *checkBoxLimitArmies = nullptr;
 
 static GameWindow *comboBoxPlayer[MAX_SLOTS] = {0};
@@ -817,6 +814,8 @@ static void handleTeamSelection(int index)
 		slot->setTeamNumber(team);
 
 #if defined(SAGE_USE_NGMP)
+		if (TheNGMPGame && myGame->amIHost() && slot->getState() == SLOT_RUSH_AI)
+			TheNGMPGame->StopCountdown();
 		if (pLobbyInterface != nullptr)
 		{
 			if (index == myGame->getLocalSlotNum() || (slot->isHuman() && !myGame->amIHost()))
@@ -1026,8 +1025,8 @@ static void StartPressed()
 
 		if (TheNGMPGame->amIHost() && !TheNGMPGame->hasLobbyRulesAgreement())
 		{
-			const UnicodeString message = TheGameText->FETCH_OR_SUBSTITUTE("GUI:NoRushAwaitingPlayers",
-				L"Waiting for all players to confirm the No Rush setting. Use GeneralsX 1.6.4 or later.");
+			const UnicodeString message = TheGameText->FETCH_OR_SUBSTITUTE("GUI:LobbyRulesAwaitingPlayers",
+				L"Waiting for players to confirm No Rush and Rush AI teams. Use the same GeneralsX build.");
 			GadgetListBoxAddEntryText(listboxGameSetupChat, message, GameSpyColor[GSCOLOR_DEFAULT], -1, -1);
 			return;
 		}
@@ -1261,11 +1260,7 @@ void WOLDisplayGameOptions()
 	if (!parentWOLGameSetup || !TheNGMPGame)
 		return;
 	NGMPGame *theGame = TheNGMPGame;
-	if (comboBoxNoRush)
-	{
-		UpdateNoRushComboBox(comboBoxNoRush, theGame->getLobbyNoRushMinutes());
-		comboBoxNoRush->winEnable(FALSE);
-	}
+
 #else
 	GameSpyStagingRoom *theGame = TheGameSpyInfo->getCurrentStagingRoom();
 	if (!parentWOLGameSetup || !theGame)
@@ -1469,27 +1464,6 @@ void InitWOLGameGadgets()
   comboBoxStartingCash = TheWindowManager->winGetWindowFromId( parentWOLGameSetup, comboBoxStartingCashID );
   DEBUG_ASSERTCRASH(windowMap, ("Could not find the GameSpyGameOptionsMenu.wnd:ComboBoxStartingCash" ));
   PopulateStartingCashComboBox( comboBoxStartingCash, TheGameSpyGame );
-#if defined(SAGE_USE_NGMP)
-  if (TheNGMPGame)
-  {
-    GameWindow *cashLabel = TheWindowManager->winGetWindowFromId(parentWOLGameSetup,
-        NAMEKEY("GameSpyGameOptionsMenu.wnd:StartingCashLabel"));
-    if (cashLabel && comboBoxStartingCash)
-    {
-      Int x, y, width, height;
-      cashLabel->winGetPosition(&x, &y);
-      cashLabel->winGetSize(&width, &height);
-      const Int trim = width / 8;
-      cashLabel->winSetSize(width - trim, height);
-      comboBoxStartingCash->winGetPosition(&x, &y);
-      comboBoxStartingCash->winSetPosition(x - trim, y);
-    }
-    MakeRoomForNoRushInOptionsRow(comboBoxStartingCash, cashLabel, checkBoxUseStats, 6);
-    comboBoxNoRush = CreateNoRushComboBox(comboBoxStartingCash, TheNGMPGame->getLobbyNoRushMinutes());
-    if (comboBoxNoRush)
-      comboBoxNoRush->winEnable(FALSE);
-  }
-#endif
   checkBoxLimitArmies = TheWindowManager->winGetWindowFromId( parentWOLGameSetup, checkBoxLimitArmiesID );
   DEBUG_ASSERTCRASH(windowMap, ("Could not find the GameSpyGameOptionsMenu.wnd:CheckBoxLimitArmies" ));
 
@@ -1681,9 +1655,6 @@ void DeinitWOLGameGadgets()
 	checkBoxUseStats = nullptr;
   checkBoxLimitSuperweapons = nullptr;
   comboBoxStartingCash = nullptr;
-#if defined(SAGE_USE_NGMP)
-  comboBoxNoRush = nullptr;
-#endif
 
 //	GameWindow *staticTextTitle = nullptr;
 	for (Int i = 0; i < MAX_SLOTS; i++)

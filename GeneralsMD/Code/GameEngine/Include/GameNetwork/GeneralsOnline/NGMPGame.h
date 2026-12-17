@@ -12,6 +12,7 @@
 #undef max
 #endif
 
+#include <array>
 #include <chrono>
 #include <map>
 
@@ -92,6 +93,10 @@ private:
 	uint32_t m_lobbyRulesRevision = 0;
 	Int m_advertisedNoRushMinutes = 0;
 	Int m_lastLobbyRulesMinutes = 0;
+	using RushTeams = std::array<uint8_t, MAX_SLOTS>;
+	RushTeams m_lastRushTeams{};
+	RushTeams getRushTeams() const;
+	Bool applyRushTeams(const uint8_t *teams, Bool &changed);
 	std::chrono::steady_clock::time_point m_nextLobbyRulesSend;
 	struct LobbyRuleAck
 	{
