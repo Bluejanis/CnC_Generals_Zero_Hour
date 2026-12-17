@@ -80,6 +80,9 @@
 #include "GameLogic/AIGuard.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/AIPlayer.h"
+#include "GameClient/Keyboard.h"
+#include "GameClient/KeyDefs.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/ScriptEngine.h"
@@ -3757,7 +3760,8 @@ void InGameUI::postWindowDraw()
 		drawGameTime();
 	}
 
-	if (m_playerInfoListPointSize > 0 && TheGameLogic->isInGame() && TheControlBar->isObserverControlBarOn())
+	if (m_playerInfoListPointSize > 0 && TheGameLogic->isInGame() && (TheControlBar->isObserverControlBarOn() ||
+		(TheGameLogic->isInReplayGame() && TheKeyboard && (TheKeyboard->getModifierFlags() & KEY_STATE_ALT))))
 	{
 		drawPlayerInfoList();
 	}
@@ -6357,7 +6361,21 @@ void InGameUI::drawPlayerInfoList()
 	Int maxValueWidths[PlayerInfoList::LabelType_Count] = {0};
 	Color rowColors[MAX_PLAYER_COUNT] = {0};
 	Int nameValueWidth[MAX_PLAYER_COUNT] = {0};
-	const Bool showMoneyPerMinute = TheGlobalData->m_showMoneyPerMinute;
+	const Bool diagnostics = TheGameLogic->isInReplayGame() && TheKeyboard && (TheKeyboard->getModifierFlags() & KEY_STATE_ALT);
+	const Bool showMoneyPerMinute = diagnostics || TheGlobalData->m_showMoneyPerMinute;
+	UnsignedInt armyValue[MAX_PLAYER_COUNT] = {};
+	if (diagnostics)
+	{
+		for (Object *unit = TheGameLogic->getFirstObject(); unit; unit = unit->getNextObject())
+		{
+			Player *owner = unit->getControllingPlayer();
+			if (!owner || unit->isEffectivelyDead() || unit->isKindOf(KINDOF_STRUCTURE) || unit->isKindOf(KINDOF_DOZER) ||
+				unit->isKindOf(KINDOF_HARVESTER) || unit->isKindOf(KINDOF_PROJECTILE) || unit->isKindOf(KINDOF_MONEY_HACKER) ||
+				(!unit->isKindOf(KINDOF_INFANTRY) && !unit->isKindOf(KINDOF_VEHICLE) && !unit->isKindOf(KINDOF_AIRCRAFT)))
+				continue;
+			armyValue[owner->getPlayerIndex()] += max(0, unit->getTemplate()->calcCostToBuild(owner));
+		}
+	}
 	Int column;
 
 	for (Int slotIndex = 0; slotIndex < MAX_SLOTS && rowCount < MAX_PLAYER_COUNT; ++slotIndex)
@@ -6375,7 +6393,19 @@ void InGameUI::drawPlayerInfoList()
 		const UnsignedInt moneyPerMinuteValue = money->getCashPerMinute();
 		const UnsignedInt rankValue = static_cast<UnsignedInt>(player->getRankLevel());
 		const UnsignedInt xpValue = static_cast<UnsignedInt>(player->getSkillPoints());
-		const UnicodeString nameValue = player->getPlayerDisplayName();
+		UnicodeString nameValue = player->getPlayerDisplayName();
+		if (diagnostics)
+		{
+			const AIPlayer *controller = player->getComputerController();
+			UnicodeString action;
+			const Bool scripted = controller && !controller->isMaverickAI() && !TheGameLogic->getNoRushMinutes();
+			action.translate(scripted ? "Scripted" : (controller ? controller->getStrategy() : "Human"));
+			UnicodeString info;
+			info.format(L"   Spent $%d   Army $%u   ", player->getScoreKeeper()->getTotalMoneySpent(),
+				armyValue[player->getPlayerIndex()]);
+			info.concat(action);
+			nameValue.concat(info);
+		}
 
 		const UnsignedInt currentValues[] = {
 			teamValue,
@@ -6405,7 +6435,7 @@ void InGameUI::drawPlayerInfoList()
 				lastValue = currentValues[column];
 			}
 		}
-		if (m_playerInfoList.lastValues.name[row].isEmpty())
+		if (m_playerInfoList.lastValues.name[row].compare(nameValue) != 0)
 		{
 			m_playerInfoList.values[PlayerInfoList::ValueType_Name][row]->setText(nameValue);
 			m_playerInfoList.lastValues.name[row] = nameValue;

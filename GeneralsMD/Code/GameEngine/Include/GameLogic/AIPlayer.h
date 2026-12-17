@@ -192,6 +192,7 @@ public:
 	/// Difficulty level for this player.
 	GameDifficulty getAIDifficulty() const;
 	void setAIDifficulty(GameDifficulty difficulty) {m_difficulty = difficulty;}
+	const char *getStrategy() const { return m_strategy; }
 	Bool isRushAI() const { return m_isRushAI; }
 	void setRushAI(Bool isRush) { m_isRushAI = isRush; }
 	Bool isMaverickAI() const { return m_isMaverickAI; }
@@ -283,6 +284,7 @@ protected:
 	void queueScout();
 	const ThingTemplate *cheapestScoutTemplate();
 	void doAdaptiveEconomy();
+	void trainCounters();
 	void doRushOpening();
 	Bool rushHasKnownOpponent(const char *faction);
 	Int rushWarFactoryLimit();
@@ -314,6 +316,7 @@ protected:
 	GameDifficulty m_difficulty;
 	Bool m_isMaverickAI;
 	Bool m_isRushAI;
+	const char *m_strategy = "Opening";
 
 	enum { MAX_AI_SCOUTS = 2 };
 	ObjectID	m_scoutID[MAX_AI_SCOUTS];

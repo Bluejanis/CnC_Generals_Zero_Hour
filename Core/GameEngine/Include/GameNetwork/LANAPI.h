@@ -302,10 +302,10 @@ struct LANMessage
 #if defined(RTS_EXPERIMENTAL_60HZ_SIMULATION) || RTS_ZEROHOUR
 	// Keep the legacy packet prefix so older clients can discover the host and receive a join denial.
 #if RTS_ZEROHOUR && defined(RTS_EXPERIMENTAL_60HZ_SIMULATION)
-	static constexpr uint32_t localSimulationProfile = 0x5A483606;
+	static constexpr uint32_t localSimulationProfile = 0x5A483607;
 #elif RTS_ZEROHOUR
-	// Zero Hour peers must understand No Rush before joining a 1.6.4 lobby.
-	static constexpr uint32_t localSimulationProfile = 0x5A483306;
+	// Zero Hour 1.6.5 changes team placement and AI orders.
+	static constexpr uint32_t localSimulationProfile = 0x5A483307;
 #else
 	static constexpr uint32_t localSimulationProfile = 0x474E3604;
 #endif

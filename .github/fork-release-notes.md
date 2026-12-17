@@ -2,12 +2,21 @@ Unofficial GeneralsX Zero Hour build based on GeneralsX 1.5.0.
 
 All players need this release, otherwise matches with AI players go out of sync.
 
-## New in 1.6.4
+## New in 1.6.5
+
+- Use the same build on every computer. LAN and Generals Online check the simulation profile and tick rate even with No Rush off.
+- Random starts favor nearby teammates and keep manually selected positions.
+- Maverick and Rush allies share targets, assemble for timed attacks, help threatened allies and divide supplies. They adjust production to scouted threats and send damaged units for repairs. Rush can switch to rebuilding after costly raids.
+- During No Rush, AI players start mobilizing in the last 30% of the countdown, up to three minutes. Base defenses wait until the final minute.
+- Keep Last Replay and save an extra copy with the date, map, version, No Rush duration and armies grouped by team. Set AutoNameReplays to no in Options.ini to disable automatic naming.
+- Hold Alt during replay playback with the player list enabled to see spending, estimated army value and the latest AI decision alongside income.
+
+## Previously in 1.6.4
 
 - Hosts can choose No Rush in Skirmish, LAN, and Generals Online custom lobbies. The choices are Off, 5m, 10m, 15m, and 20m.
 - While the countdown runs, hostile attacks and captures against a player's units and buildings in their starting base are blocked. You can scout enemy bases and fight in neutral territory. Scouts inside an enemy base can be attacked by that base's defenders.
 - AI armies prioritize supplies and renewable income, then prepare defenses in the final minute based on their scouting. They keep their Command Centers for the whole match.
-- Online guests confirm the host's rule before the match can start. Both sides of a LAN match use the 1.6.4 build. Players can still use their 1.6.1 installations together for a 1.6.1 match.
+- Online guests confirm the host's rule before the match can start. Use matching versions on both sides of a LAN match.
 
 ## New in 1.6.3
 

@@ -361,10 +361,15 @@ Bool NGMPGame::applyRushTeams(const uint8_t *teams, Bool &changed)
 
 Bool NGMPGame::hasLobbyRulesAgreement() const
 {
-	if (getLobbyNoRushMinutes() != m_lastLobbyRulesMinutes || getRushTeams() != m_lastRushTeams)
-		return FALSE;
-	if (m_lastLobbyRulesMinutes == 0 && m_lastRushTeams == RushTeams{})
+	if (!amIHost())
+		return m_lobbyRulesRevision != 0;
+	Bool hasPeer = FALSE;
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+		hasPeer = hasPeer || (i != getLocalSlotNum() && m_Slots[i].isHuman());
+	if (!hasPeer)
 		return TRUE;
+	if (!m_lobbyRulesRevision || getLobbyNoRushMinutes() != m_lastLobbyRulesMinutes || getRushTeams() != m_lastRushTeams)
+		return FALSE;
 
 	NetworkMesh *mesh = NGMP_OnlineServicesManager::GetNetworkMesh();
 	if (!mesh)
@@ -397,7 +402,7 @@ Bool NGMPGame::updateLobbyMessages()
 	const Bool isHost = amIHost();
 	const Int minutes = getLobbyNoRushMinutes();
 	const RushTeams teams = getRushTeams();
-	if (isHost && (minutes != m_lastLobbyRulesMinutes || teams != m_lastRushTeams))
+	if (isHost && (!m_lobbyRulesRevision || minutes != m_lastLobbyRulesMinutes || teams != m_lastRushTeams))
 	{
 		m_lastRushTeams = teams;
 		m_lastLobbyRulesMinutes = minutes;
@@ -406,13 +411,16 @@ Bool NGMPGame::updateLobbyMessages()
 		m_nextLobbyRulesSend = {};
 	}
 	const auto now = std::chrono::steady_clock::now();
-	const Bool sendRules = isHost && (minutes != 0 || teams != RushTeams{}) && now >= m_nextLobbyRulesSend;
+	const Bool sendRules = isHost && now >= m_nextLobbyRulesSend;
 	if (sendRules)
 		m_nextLobbyRulesSend = now + std::chrono::seconds(1);
 
-	// Wire format: one minute byte, four little-endian revision bytes, eight little-endian lobby ID bytes, then Rush teams.
+	// Wire format: one minute byte, four little-endian revision bytes, eight little-endian lobby ID bytes, then Rush teams, simulation profile and tick rate.
 	constexpr Int teamOffset = 13;
-	uint8_t rules[teamOffset + MAX_SLOTS] = { static_cast<uint8_t>(minutes) };
+	constexpr Int profileOffset = teamOffset + MAX_SLOTS;
+	uint8_t rules[profileOffset + 2] = { static_cast<uint8_t>(minutes) };
+	rules[profileOffset] = 165;
+	rules[profileOffset + 1] = LOGICFRAMES_PER_SECOND;
 	std::memcpy(rules + teamOffset, teams.data(), teams.size());
 	for (Int i = 0; i < 4; ++i)
 		rules[1 + i] = static_cast<uint8_t>(m_lobbyRulesRevision >> (8 * i));
@@ -450,6 +458,7 @@ Bool NGMPGame::updateLobbyMessages()
 				}
 				else if (connection.first == m_hostUserID &&
 					std::memcmp(rules + 5, payload + 5, 8) == 0 &&
+					std::memcmp(rules + profileOffset, payload + profileOffset, 2) == 0 &&
 					payload[0] <= NO_RUSH_MAX_MINUTES && payload[0] % NO_RUSH_STEP_MINUTES == 0)
 				{
 					uint32_t revision = 0;

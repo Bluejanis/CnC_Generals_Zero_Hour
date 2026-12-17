@@ -872,6 +872,77 @@ static void populateRandomSideAndColor( GameInfo *game )
 // ------------------------------------------------------------------------------------------------
 static const WaypointMap s_emptyWaypoints = WaypointMap();
 
+// Keep the original randomized assignment on ties and never move a manually selected start.
+static void groupRandomAllies(GameInfo *game, const Real distances[MAX_SLOTS][MAX_SLOTS], Int count)
+{
+	Int positions[MAX_SLOTS], teams[MAX_SLOTS], movable[MAX_SLOTS], best[MAX_SLOTS];
+	Bool fixed[MAX_SLOTS] = {};
+	Int changes = 0;
+	Bool hasAllies = FALSE;
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		const GameSlot *slot = game->getConstSlot(i);
+		positions[i] = teams[i] = -1;
+		if (!slot || !slot->isOccupied() || slot->getPlayerTemplate() == PLAYERTEMPLATE_OBSERVER)
+			continue;
+		positions[i] = slot->getStartPos();
+		if (positions[i] < 0 || positions[i] >= count)
+			return;
+		teams[i] = slot->getTeamNumber();
+		for (Int j = 0; j < i; ++j)
+			hasAllies = hasAllies || (teams[i] >= 0 && teams[i] == teams[j]);
+		if (slot->hasSavedOriginalSetup() && slot->getOriginalStartPos() == -1)
+			movable[changes++] = i;
+		else
+			fixed[positions[i]] = TRUE;
+	}
+	if (!hasAllies || !changes)
+		return;
+
+	auto score = [&]() {
+		Int cost = 0;
+		for (Int i = 0; i < MAX_SLOTS; ++i)
+			for (Int j = 0; j < i; ++j)
+				if (positions[i] >= 0 && positions[j] >= 0)
+				{
+					const Int distance = static_cast<Int>(distances[positions[i]][positions[j]]);
+					cost += teams[i] >= 0 && teams[i] == teams[j] ? 8 * distance : -distance;
+				}
+		return cost;
+	};
+	Int lowest = score();
+	for (Int i = 0; i < changes; ++i)
+		best[i] = positions[movable[i]];
+	auto search = [&](auto &self, Int depth) -> void {
+		if (depth == changes)
+		{
+			const Int cost = score();
+			if (cost < lowest)
+			{
+				lowest = cost;
+				for (Int i = 0; i < changes; ++i)
+					best[i] = positions[movable[i]];
+			}
+			return;
+		}
+		const Int start = positions[movable[depth]];
+		for (Int n = 0; n < count; ++n)
+		{
+			const Int pos = (start + n) % count;
+			if (fixed[pos])
+				continue;
+			positions[movable[depth]] = pos;
+			fixed[pos] = TRUE;
+			self(self, depth + 1);
+			fixed[pos] = FALSE;
+		}
+		positions[movable[depth]] = start;
+	};
+	search(search, 0);
+	for (Int i = 0; i < changes; ++i)
+		game->getSlot(movable[i])->setStartPos(best[i]);
+}
+
 static void populateRandomStartPosition( GameInfo *game )
 {
 	if(!game)
@@ -934,7 +1005,7 @@ static void populateRandomStartPosition( GameInfo *game )
 			continue;
 
 		Int posIdx = slot->getStartPos();
-		if (posIdx >= 0 || posIdx >= numPlayers)
+		if (posIdx >= 0 && posIdx < numPlayers)
 		{
 			hasStartSpotBeenPicked = TRUE;
 			taken[posIdx] = TRUE;
@@ -1114,6 +1185,9 @@ static void populateRandomStartPosition( GameInfo *game )
 		}
 	}
 #endif // 0
+
+	if (TheGameLogic->usesTeamStrategy() && md && numPlayers <= MAX_SLOTS)
+		groupRandomAllies(game, startSpotDistance, numPlayers);
 
 	// now go back & assign observer spots
 	Int numPlayersInGame = 0;
@@ -1564,8 +1638,13 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 		}
 	}
 
+	m_teamStrategy = TheGameInfo && (!TheRecorder || TheRecorder->usesTeamStrategy()) &&
+		!isInSinglePlayerGame() && !isChallengeCampaign;
 	populateRandomSideAndColor( TheGameInfo );
 	populateRandomStartPosition( TheGameInfo );
+	if (TheRecorder && !TheRecorder->isPlaybackMode() && TheGameInfo &&
+		(isInSkirmishGame() || isInMultiplayerGame()))
+		TheRecorder->setMatchLabel(*TheGameInfo);
 
 	//****************************//
 	// Start the LoadScreen Now!	//

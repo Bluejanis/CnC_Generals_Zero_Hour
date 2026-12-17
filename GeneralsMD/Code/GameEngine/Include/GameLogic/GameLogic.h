@@ -234,6 +234,7 @@ public:
 
   UnsignedShort getSuperweaponRestriction() const; ///< Get any optional limits on superweapons
   void setSuperweaponRestriction();
+  Bool usesTeamStrategy() const { return m_teamStrategy; }
   UnsignedShort getNoRushMinutes() const { return m_noRushMinutes; }
   UnsignedInt getNoRushEndFrame() const;
   Bool isNoRushActive() const;
@@ -456,6 +457,7 @@ public:
 	Int m_rankLevelLimit;
   UnsignedShort m_superweaponRestriction;
   UnsignedShort m_noRushMinutes = 0;
+  Bool m_teamStrategy = FALSE;
 
 	LoadScreen *getLoadScreen( Bool loadSaveGame );
 	LoadScreen *m_loadScreen;

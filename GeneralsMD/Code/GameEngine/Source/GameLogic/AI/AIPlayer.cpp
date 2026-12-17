@@ -671,6 +671,30 @@ Object *AIPlayer::buildStructureWithDozer(const ThingTemplate *bldgPlan, BuildLi
 
 	if (expansion)
 	{
+		const Bool remoteSupply = TheGameLogic->usesTeamStrategy() && isMaverickAI() &&
+			bldgPlan->isKindOf(KINDOF_FS_SUPPLY_CENTER) && m_influence.isBuilt();
+		auto escortSupply = [&](Int limit)
+		{
+			Int escorts = 0;
+			for (Object *unit = TheGameLogic->getFirstObject(); unit && escorts < limit; unit = unit->getNextObject())
+			{
+				if (unit->getControllingPlayer() != m_player || unit->isEffectivelyDead() || unit->isContained() ||
+					!unit->isKindOf(KINDOF_CAN_ATTACK) || unit->isKindOf(KINDOF_STRUCTURE) ||
+					unit->isKindOf(KINDOF_AIRCRAFT) || unit->isKindOf(KINDOF_DOZER) || unit->isKindOf(KINDOF_HARVESTER) ||
+					!unit->getAI() || !unit->getAI()->isIdle())
+					continue;
+				unit->getAI()->aiAttackMoveToPosition(&pos, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+				++escorts;
+			}
+			if (escorts)
+				m_strategy = "Securing supplies";
+		};
+		if (remoteSupply && m_influence.enemyAt(pos.x, pos.y) > m_influence.friendAt(pos.x, pos.y))
+		{
+			escortSupply(3);
+			info->setObjectTimestamp(TheGameLogic->getFrame() + 1);
+			return nullptr;
+		}
 		// Walk to the final placement before spending money or exposing a foundation.
 		const Coord3D &from = *dozer->getPosition();
 		if (sqr(from.x - pos.x) + sqr(from.y - pos.y) > sqr(110.0f))
@@ -678,7 +702,12 @@ Object *AIPlayer::buildStructureWithDozer(const ThingTemplate *bldgPlan, BuildLi
 			AIUpdateInterface *ai = dozer->getAI();
 			const Coord3D *goal = ai->getGoalPosition();
 			if (!ai->isMoving() || !goal || sqr(goal->x - pos.x) + sqr(goal->y - pos.y) > sqr(30.0f))
+			{
+				// Send one guard with the builder when an uncontested supply has no cover.
+				if (remoteSupply && m_influence.friendAt(pos.x, pos.y) <= 0.0f)
+					escortSupply(1);
 				ai->aiMoveToPosition(&pos, CMD_FROM_AI);
+			}
 			m_buildDelay = LOGICFRAMES_PER_SECOND / 2;
 			return nullptr;
 		}
@@ -1085,15 +1114,46 @@ public:
 };
 
 //-------------------------------------------------------------------------------------------------
+static Int openingStyle(const Player *player)
+{
+	const UnsignedInt seed = TheGameInfo ? TheGameInfo->getSeed() : 0;
+	return ((seed ^ (seed >> 16)) + 7u * player->getPlayerIndex()) % 3u;
+}
+
+static Bool rushIsStalled(Player *player)
+{
+	const auto *logic = TheGameLogic;
+	if (!logic->usesTeamStrategy() || logic->getNoRushMinutes() != 0 ||
+		TheGameLogic->getFrame() < 90u * LOGICFRAMES_PER_SECOND)
+		return FALSE;
+	ScoreKeeper *score = player->getScoreKeeper();
+	return score->getTotalUnitsLost() >= 4 + score->getTotalUnitsDestroyed() &&
+		score->getTotalBuildingsDestroyed() == 0;
+}
+
+static UnsignedInt mobilizationFrames()
+{
+	const UnsignedInt duration = TheGameLogic->getNoRushEndFrame();
+	return min(180u * LOGICFRAMES_PER_SECOND, duration * 3u / 10u);
+}
+
+static Bool preparingArmy()
+{
+	return TheGameLogic->usesTeamStrategy() && TheGameLogic->isNoRushActive() &&
+		TheGameLogic->getFrame() + mobilizationFrames() >= TheGameLogic->getNoRushEndFrame();
+}
+
 Bool AIPlayer::deferBaseDefense(const ThingTemplate *plan) const
 {
 	if (!plan->isKindOf(KINDOF_FS_BASE_DEFENSE))
 		return FALSE;
 	if (TheGameLogic->isNoRushEconomyPhase())
 		return TRUE;
-	return isRushAI() && !TheGameLogic->getNoRushMinutes() &&
-		TheGameLogic->getFrame() < 180u * LOGICFRAMES_PER_SECOND &&
-		m_player->getSide().startsWith("GLA") && !maverickTemplateHasModule(plan, "TunnelContain");
+	if (!isRushAI() || TheGameLogic->getNoRushMinutes() || maverickTemplateHasModule(plan, "TunnelContain"))
+		return FALSE;
+	if (!TheGameLogic->usesTeamStrategy())
+		return TheGameLogic->getFrame() < 180u * LOGICFRAMES_PER_SECOND && m_player->getSide().startsWith("GLA");
+	return TheGameLogic->getFrame() < 180u * LOGICFRAMES_PER_SECOND && !rushIsStalled(m_player);
 }
 
 Bool AIPlayer::isLocationSafe(const Coord3D *pos, const ThingTemplate *tthing )
@@ -1729,7 +1789,8 @@ Bool AIPlayer::isPossibleToBuildTeam( TeamPrototype *proto, Bool requireIdleFact
 // ------------------------------------------------------------------------------------------------
 Bool AIPlayer::isAGoodIdeaToBuildTeam( TeamPrototype *proto )
 {
-	if (TheGameLogic->isNoRushEconomyPhase())
+	if (TheGameLogic->isNoRushEconomyPhase() && !preparingArmy() &&
+		(TheGameLogic->usesTeamStrategy() || !isSkirmishAI()))
 	{
 		const TeamTemplateInfo *plan = proto->getTemplateInfo();
 		for (Int i = 0; i < plan->m_numUnitsInfo; ++i)
@@ -3559,7 +3620,8 @@ void AIPlayer::update()
 	//USE_PERF_TIMER(AIPlayer_update)
 
 	const Bool noRushMatch = TheGameLogic->getNoRushMinutes() != 0;
-	if (isRushAI() && !noRushMatch)
+	const Bool stalled = isRushAI() && !noRushMatch && rushIsStalled(m_player);
+	if (isRushAI() && !noRushMatch && !stalled)
 		doRushOpening();
 
 	doBaseBuilding();		// See if it's time to build another building.
@@ -3581,7 +3643,7 @@ void AIPlayer::update()
 	if (isMaverickAI() || noRushMatch)
 	{
 		doScouting();
-		if (!isRushAI() || noRushMatch || TheGameLogic->getFrame() >= 150u*LOGICFRAMES_PER_SECOND)
+		if (!isRushAI() || noRushMatch || stalled || TheGameLogic->getFrame() >= 150u*LOGICFRAMES_PER_SECOND)
 			doAdaptiveEconomy();
 	}
 
@@ -4583,6 +4645,20 @@ Bool AIPlayer::isSupplySourceOfAlly( const Object *supplySource ) const
 		if( player == m_player || !player->isPlayerActive() || m_player->getRelationship( player->getDefaultTeam() ) != ALLIES )
 			continue;
 
+		if (TheGameLogic->usesTeamStrategy() && player->getPlayerType() == PLAYER_COMPUTER)
+		{
+			for (BuildListInfo *info = player->getBuildList(); info; info = info->getNext())
+			{
+				if (!info->isPriorityBuild() || !info->isBuildable() || info->getObjectID() != INVALID_ID)
+					continue;
+				const ThingTemplate *planned = TheThingFactory->findTemplate(info->getTemplateName());
+				const Coord3D &site = *info->getLocation();
+				if (planned && planned->isKindOf(KINDOF_FS_SUPPLY_CENTER) &&
+					sqr(site.x - pos->x) + sqr(site.y - pos->y) < sqr(radius))
+					return TRUE;
+			}
+		}
+
 		Coord3D start;
 		// The base areas of neighbors can overlap, then the closer base counts.
 		if( maverickStartPositionLoc( player->getMpStartIndex(), &start ) &&
@@ -5305,7 +5381,9 @@ static Bool maverickIsSafeHub( const Object *hub, const AIInfluenceMap &influenc
 void AIPlayer::investInSecondaryIncome()
 {
 	const UnsignedInt minute = TheGameLogic->getFrame() / (60u * LOGICFRAMES_PER_SECOND);
-	const UnsignedInt firstIncomeMinute = TheGameLogic->isNoRushActive() ? 2u : 4u;
+	const Bool adaptive = TheGameLogic->usesTeamStrategy();
+	const UnsignedInt firstIncomeMinute = (adaptive ? TheGameLogic->getNoRushMinutes() != 0 : TheGameLogic->isNoRushActive()) ? 2u :
+		(adaptive && (openingStyle(m_player) == 1 || rushIsStalled(m_player)) ? 3u : 4u);
 	if (minute < firstIncomeMinute || !m_baseCenterSet || TheGameLogic->isInSinglePlayerGame())
 		return;
 
@@ -5322,8 +5400,11 @@ void AIPlayer::investInSecondaryIncome()
 	};
 	const Int incomeStructures = m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_FS_BLACK_MARKET), KINDOFMASK_NONE) +
 		m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_FS_SUPPLY_DROPZONE), KINDOFMASK_NONE);
-	const Int target = min(5, 1 + static_cast<Int>(minute - firstIncomeMinute) / 2);
 	const UnsignedInt cash = m_player->getMoney()->countMoney();
+	const Int elapsed = static_cast<Int>(minute - firstIncomeMinute);
+	const Int surplus = cash >= 12000 ? 3 : (cash >= 6500 ? 1 : 0);
+	const Int target = adaptive ? min(14, 1 + elapsed / 2 + surplus + (TheGameLogic->isNoRushActive() ? elapsed / 3 : 0))
+		: min(5, 1 + elapsed / 2);
 	// Once existing sources run dry, spend available funds on renewable income.
 	const UnsignedInt reserve = isOutOfSupplies() ? 0 : 500;
 	Object *builder = nullptr;
@@ -5374,9 +5455,21 @@ void AIPlayer::doAdaptiveEconomy()
 	if( m_player == nullptr || !m_player->isPlayableSide() )
 		return;
 
+	const Bool adaptive = TheGameLogic->usesTeamStrategy();
+	const UnsignedInt cashOnHand = m_player->getMoney()->countMoney();
+	const Bool excess = cashOnHand >= 6500;
 	if( --m_expansionTimer > 0 )
+	{
+		// Keep production moving between the more expensive expansion checks.
+		if (adaptive && isMaverickAI() && excess && !TheGameLogic->isNoRushEconomyPhase() &&
+			m_expansionTimer % (2 * LOGICFRAMES_PER_SECOND) == 0)
+			trainCounters();
 		return;
-	m_expansionTimer = 15 * LOGICFRAMES_PER_SECOND;
+	}
+	m_expansionTimer = (adaptive && (excess || preparingArmy()) ? 6 : 15) * LOGICFRAMES_PER_SECOND;
+	if (adaptive)
+		m_strategy = preparingArmy() ? "Mobilizing" : (TheGameLogic->isNoRushEconomyPhase() ? "Growing income" :
+			(isRushAI() && rushIsStalled(m_player) ? "Rebuilding" : "Expanding"));
 
 	if( !m_influence.isBuilt() )
 		rebuildInfluence();
@@ -5387,6 +5480,16 @@ void AIPlayer::doAdaptiveEconomy()
 		return;
 
 	investInSecondaryIncome();
+	if (adaptive && (isMaverickAI() || preparingArmy()))
+	{
+		trainCounters();
+		if (excess && !TheGameLogic->isNoRushEconomyPhase())
+		{
+			if (m_player->getMoney()->countMoney() >= 10000)
+				queueRushStructure(KINDOF_FS_WARFACTORY, cashOnHand >= 15000 ? 3 : 2);
+			trainCounters();
+		}
+	}
 	if (TheGameLogic->isNoRushEconomyPhase())
 		return;
 
@@ -6711,6 +6814,205 @@ static void rushUseRaptor(Object *raptor, const Player *player)
 		ai->aiAttackObject(target, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
 }
 
+// Spend spare production on gaps in the field army, using only known contacts.
+void AIPlayer::trainCounters()
+{
+	const UnsignedInt cash = m_player->getMoney()->countMoney();
+	const Bool preparing = preparingArmy();
+	const Bool rebuilding = isRushAI() && rushIsStalled(m_player);
+	const Int style = openingStyle(m_player);
+	const UnsignedInt reserve = preparing ? 600u : (rebuilding || style == 1 ? 1800u : 1000u);
+	if (cash <= reserve || (TheGameLogic->isNoRushEconomyPhase() && !preparing))
+		return;
+
+	Int air = 0, armor = 0, infantry = 0, fortifications = 0;
+	Int aa = 0, antiArmor = 0, antiInfantry = 0, siege = 0;
+	for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+	{
+		if (obj->isEffectivelyDead() || obj->isContained() || obj->isKindOf(KINDOF_PROJECTILE))
+			continue;
+		if (obj->getControllingPlayer() == m_player)
+		{
+			if (!obj->isKindOf(KINDOF_CAN_ATTACK) || obj->isKindOf(KINDOF_STRUCTURE))
+				continue;
+			const ThingTemplate *t = obj->getTemplate();
+			aa += maverickTemplateCanAttackAir(t);
+			antiArmor += maverickTemplatePreferredAgainst(t, KINDOF_VEHICLE);
+			antiInfantry += maverickTemplatePreferredAgainst(t, KINDOF_INFANTRY);
+			siege += maverickIsLongRangeSiege(obj);
+		}
+		else if (m_player->getRelationship(obj->getTeam()) == ENEMIES &&
+			maverickKnowsAbout(obj, m_player->getPlayerIndex()))
+		{
+			if (obj->isKindOf(KINDOF_FS_AIRFIELD) || obj->isKindOf(KINDOF_AIRCRAFT))
+				++air;
+			else if (obj->isKindOf(KINDOF_FS_BASE_DEFENSE))
+				++fortifications;
+			else if (obj->isKindOf(KINDOF_CAN_ATTACK) && !obj->isKindOf(KINDOF_STRUCTURE))
+			{
+				armor += obj->isKindOf(KINDOF_VEHICLE);
+				infantry += obj->isKindOf(KINDOF_INFANTRY);
+			}
+		}
+	}
+
+	const Int airGap = max(0, 2 * air - aa);
+	const Int armorGap = max(0, armor - antiArmor);
+	const Int infantryGap = max(0, (infantry + 1) / 2 - antiInfantry);
+	const Int siegeGap = max(0, (fortifications + 1) / 2 - siege);
+	if (!airGap && !armorGap && !infantryGap && !siegeGap && !preparing && cash < 5500)
+		return;
+
+	Int bestScore = 0;
+	const ThingTemplate *best = nullptr;
+	for (const ThingTemplate *t = TheThingFactory->firstTemplate(); t; t = t->friend_getNextTemplate())
+	{
+		if (!t->isKindOf(KINDOF_CAN_ATTACK) || t->isKindOf(KINDOF_STRUCTURE) || t->isKindOf(KINDOF_AIRCRAFT) ||
+			t->isKindOf(KINDOF_DOZER) || t->isKindOf(KINDOF_HARVESTER) || t->isKindOf(KINDOF_PROJECTILE) ||
+			(!t->isKindOf(KINDOF_VEHICLE) && !t->isKindOf(KINDOF_INFANTRY)) || !m_player->canBuild(t))
+			continue;
+		const Int cost = t->calcCostToBuild(m_player);
+		if (cost <= 0 || cost + reserve > cash)
+			continue;
+		Int score = 0;
+		if (maverickTemplateCanAttackAir(t)) score += 6 * airGap;
+		if (maverickTemplatePreferredAgainst(t, KINDOF_VEHICLE)) score += 4 * armorGap;
+		if (maverickTemplatePreferredAgainst(t, KINDOF_INFANTRY)) score += 4 * infantryGap;
+		const AsciiString templateName = t->getName();
+		const char *name = templateName.str();
+		if (strstr(name, "Tomahawk") || strstr(name, "InfernoCannon") || strstr(name, "NukeCannon") ||
+			strstr(name, "SCUDLauncher") || strstr(name, "RocketBuggy"))
+			score += 5 * siegeGap;
+		if (t->isKindOf(KINDOF_VEHICLE) && (preparing || cash >= 5500))
+			score += (style == 2 ? 2 : 1);
+		if (cash >= 6500 && t->isKindOf(KINDOF_INFANTRY) && (armorGap || airGap || maverickTemplatePreferredAgainst(t, KINDOF_VEHICLE)))
+			++score;
+		if (score <= 0)
+			continue;
+		Object *factory = findMaverickUnitFactory(t);
+		if (!factory)
+			continue;
+		const Int queued = factory->getProductionUpdateInterface()->getProductionCount();
+		if (queued > (cash >= 8500 ? 1 : 0))
+			continue;
+		score = score * 2 + (queued == 0 ? 1 : 0);
+		if (score <= bestScore)
+			continue;
+		bestScore = score;
+		best = t;
+	}
+	if (best && queueMaverickDefaultTeamUnit(best))
+		m_strategy = "Training counters";
+}
+
+struct OffensivePlan
+{
+	Coord3D rally{};
+	Object *target = nullptr;
+	Bool shared = FALSE;
+	Bool staging = FALSE;
+	Bool launch = FALSE;
+};
+
+// Construct the same objective from allied scouting, without sharing state between AI updates.
+static OffensivePlan planOffensive(Player *player, UnsignedInt now)
+{
+	OffensivePlan plan;
+	Player *allies[MAX_PLAYER_COUNT];
+	Int count = 0, commanders = 0;
+	Coord3D center{};
+	Bool allRush = TRUE;
+	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+	{
+		Player *ally = ThePlayerList->getNthPlayer(i);
+		if (!ally || !ally->isPlayerActive() || !ally->isPlayableSide() ||
+			(ally != player && player->getRelationship(ally->getDefaultTeam()) != ALLIES))
+			continue;
+		Coord3D start;
+		if (!maverickStartPositionLoc(ally->getMpStartIndex(), &start))
+			continue;
+		allies[count++] = ally;
+		center.x += start.x;
+		center.y += start.y;
+		const AIPlayer *controller = ally->getComputerController();
+		if (controller && controller->isMaverickAI())
+		{
+			++commanders;
+			allRush = allRush && controller->isRushAI() && !rushIsStalled(ally);
+		}
+	}
+	if (!count)
+		return plan;
+	center.x /= count;
+	center.y /= count;
+	plan.shared = commanders >= 2;
+	const UnsignedInt second = LOGICFRAMES_PER_SECOND;
+	const UnsignedInt end = TheGameLogic->getNoRushEndFrame();
+	const UnsignedInt first = end ? end : (allRush ? 42u : 90u) * second;
+	const UnsignedInt interval = (allRush && !end && now < 180u * second ? 30u : 60u) * second;
+	const UnsignedInt phase = now < first ? 0 : (now - first) % interval;
+	plan.staging = now < first ? first - now <= 15u * second : phase >= interval - 15u * second;
+	plan.launch = now >= first && phase < 10u * second;
+	if (!plan.launch && !plan.staging)
+		return plan;
+
+	// Defended approaches cost more. Group scouts only share targets their side has actually seen.
+	Object *guards[64];
+	Int guardCount = 0;
+	Object *targets[128];
+	Int targetCount = 0;
+	for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+	{
+		if (obj->isEffectivelyDead() || obj->isContained() || player->getRelationship(obj->getTeam()) != ENEMIES ||
+			(!obj->isKindOf(KINDOF_STRUCTURE) && !obj->isKindOf(KINDOF_HARVESTER) &&
+			 !obj->isKindOf(KINDOF_DOZER) && !obj->isKindOf(KINDOF_MONEY_HACKER)))
+			continue;
+		Bool known = FALSE;
+		for (Int i = 0; i < count && !known; ++i)
+			known = maverickKnowsAbout(obj, allies[i]->getPlayerIndex());
+		if (!known)
+			continue;
+		if (obj->isKindOf(KINDOF_FS_BASE_DEFENSE) && !maverickTemplateHasModule(obj->getTemplate(), "TunnelContain"))
+		{
+			if (guardCount < 64) guards[guardCount++] = obj;
+		}
+		else if (targetCount < 128)
+			targets[targetCount++] = obj;
+	}
+	Real best = -FLT_MAX;
+	for (Int i = 0; i < targetCount; ++i)
+	{
+		Object *target = targets[i];
+		const Coord3D &p = *target->getPosition();
+		const Bool income = target->isKindOf(KINDOF_CASH_GENERATOR) || target->isKindOf(KINDOF_FS_SUPPLY_CENTER) ||
+			target->isKindOf(KINDOF_MONEY_HACKER) || target->isKindOf(KINDOF_FS_BLACK_MARKET) ||
+			target->isKindOf(KINDOF_FS_SUPPLY_DROPZONE);
+		const Bool factory = target->isKindOf(KINDOF_FS_WARFACTORY) || target->isKindOf(KINDOF_FS_AIRFIELD) ||
+			maverickTemplateHasModule(target->getTemplate(), "TunnelContain");
+		Real value = income ? 1500.0f : factory ? 1250.0f :
+			(target->isKindOf(KINDOF_HARVESTER) || target->isKindOf(KINDOF_DOZER)) ? 1100.0f : 500.0f;
+		value -= WWMath::Sqrtf(sqr(p.x - center.x) + sqr(p.y - center.y)) * 0.35f;
+		for (Int j = 0; j < guardCount; ++j)
+		{
+			const Coord3D &g = *guards[j]->getPosition();
+			if (sqr(p.x - g.x) + sqr(p.y - g.y) < sqr(350.0f))
+				value -= 450.0f;
+		}
+		if (value > best)
+		{
+			best = value;
+			plan.target = target;
+		}
+	}
+	if (plan.target)
+	{
+		const Coord3D &target = *plan.target->getPosition();
+		plan.rally = maverickComputeOffsetToward(center, target, 220.0f);
+		plan.rally.z = TheTerrainLogic->getGroundHeight(plan.rally.x, plan.rally.y);
+	}
+	return plan;
+}
+
 void AIPlayer::doTactics()
 {
 	if( m_player == nullptr || !m_player->isPlayableSide() || !m_baseCenterSet )
@@ -6796,6 +7098,17 @@ void AIPlayer::doTactics()
 					highestAssetThreat = eThreat;
 					threatenedAssetPos = *oPos;
 				}
+			}
+		}
+		else if (TheGameLogic->usesTeamStrategy() && obj->isKindOf(KINDOF_STRUCTURE) &&
+			(obj->isKindOf(KINDOF_COMMANDCENTER) || obj->isKindOf(KINDOF_FS_SUPPLY_CENTER) || obj->isKindOf(KINDOF_FS_WARFACTORY)) &&
+			m_player->getRelationship(obj->getTeam()) == ALLIES)
+		{
+			const Real pressure = m_influence.enemyAt(oPos->x, oPos->y);
+			if (pressure > highestAssetThreat * 2.0f && pressure > m_influence.friendAt(oPos->x, oPos->y))
+			{
+				highestAssetThreat = pressure * 0.5f;
+				threatenedAssetPos = *oPos;
 			}
 		}
 		else if( m_player->getRelationship( obj->getTeam() ) == ENEMIES && maverickKnowsAbout( obj, me ) )
@@ -6896,6 +7209,12 @@ void AIPlayer::doTactics()
 	}
 
 	const Bool defendingHome = (baseUnderAttack || threatenedRaider != nullptr);
+	const Bool adaptive = TheGameLogic->usesTeamStrategy();
+	const OffensivePlan plan = adaptive && !defendingHome ? planOffensive(m_player, now) : OffensivePlan{};
+	const Bool assemble = plan.target && plan.staging && (plan.shared || TheGameLogic->isNoRushActive());
+	Int rallied = 0;
+	if (defendingHome)
+		m_strategy = "Defending base";
 	Int defendersSent = 0;
 	Int supplyGuardsSent = 0;
 	Int artilleryEscortsSent = 0;
@@ -7147,6 +7466,16 @@ void AIPlayer::doTactics()
 					continue;
 				}
 
+				if (assemble && !isTeamAssembling && !isPureAASupport && hpRatio >= 0.70f && ai->isIdle() &&
+					rallied < (totalGroundCombat * 2) / 3 && m_influence.enemyAt(plan.rally.x, plan.rally.y) == 0.0f &&
+					TheAI->pathfinder()->clientSafeQuickDoesPathExist(ai->getLocomotorSet(), pos, &plan.rally))
+				{
+					if (sqr(pos->x - plan.rally.x) + sqr(pos->y - plan.rally.y) > sqr(110.0f))
+						ai->aiMoveToPosition(&plan.rally, CMD_FROM_AI);
+					++rallied;
+					m_strategy = "Assembling attack";
+					continue;
+				}
 				if (isRushAI() && isCombatTransport && rushKiteTransport(unit, m_player, m_influence))
 					continue;
 
@@ -7312,7 +7641,7 @@ void AIPlayer::doTactics()
 				}
 
 				// GeneralsX @feature fbraz3 01/12/2026 Regroup lone stragglers and push cohesive blobs together across Fog of War
-				if( !isPureAASupport && enemyThreat == 0.0f && ai->isIdle() && unit->isKindOf( KINDOF_CAN_ATTACK ) )
+				if( (!adaptive || (!TheGameLogic->isNoRushActive() && !plan.shared && !plan.launch)) && !isPureAASupport && enemyThreat == 0.0f && ai->isIdle() && unit->isKindOf( KINDOF_CAN_ATTACK ) )
 				{
 					if( !combatAlliesBuilt )
 					{
@@ -7446,10 +7775,10 @@ void AIPlayer::doTactics()
 				}
 
 				// Kite back to best safe adjacent influence cell only when badly outnumbered and damaged
-				if( enemyThreat > friendPower * 2.0f && ai->isIdle() )
+				if( enemyThreat > friendPower * 2.0f && (ai->isIdle() || (TheGameLogic->usesTeamStrategy() && ai->isAttacking() && !defendingHome)) )
 				{
 					Coord3D back;
-					if( hpRatio < 0.55f && maverickFindBestSafeStep( m_influence, *pos, m_baseCenter, 120.0f, back ) )
+					if( hpRatio < (TheGameLogic->usesTeamStrategy() ? 0.78f : 0.55f) && maverickFindBestSafeStep( m_influence, *pos, m_baseCenter, 120.0f, back ) )
 					{
 						ai->aiMoveToPosition( &back, CMD_FROM_AI );
 					}
@@ -7459,10 +7788,13 @@ void AIPlayer::doTactics()
 	}
 
 	// GeneralsX @feature fbraz3 01/12/2026 Coordinated early rush & 70/30 balanced attack waves keeping home defense reserve
-	const Bool rushOpening = isRushAI() && now < 180u*LOGICFRAMES_PER_SECOND;
+	const Bool rushOpening = isRushAI() && now < 180u*LOGICFRAMES_PER_SECOND &&
+		(!adaptive || (!TheGameLogic->getNoRushMinutes() && !rushIsStalled(m_player)));
 	const UnsignedInt waveStart = (rushOpening ? 42u : 90u)*LOGICFRAMES_PER_SECOND;
-	const UnsignedInt waveDelay = (rushOpening ? 20u : 75u)*LOGICFRAMES_PER_SECOND;
-	if( !TheGameLogic->isNoRushActive() && !defendingHome && now >= waveStart &&
+	const Bool joint = plan.shared;
+	const UnsignedInt waveDelay = (joint ? 20u : rushOpening ? 20u :
+		adaptive ? 54u + 6u * openingStyle(m_player) : 75u) * LOGICFRAMES_PER_SECOND;
+	if( !TheGameLogic->isNoRushActive() && !defendingHome && now >= waveStart && (!joint || plan.launch) &&
 		(m_maverickLastRushFrame == 0 || now - m_maverickLastRushFrame >= waveDelay) )
 	{
 		Coord3D rushTarget;
@@ -7493,7 +7825,12 @@ void AIPlayer::doTactics()
 				}
 			}
 		}
-		if( ecoTarget != nullptr )
+		if (plan.target)
+		{
+			rushTarget = *plan.target->getPosition();
+			hasRushTarget = TRUE;
+		}
+		else if( ecoTarget != nullptr )
 		{
 			rushTarget = *ecoTarget->getPosition();
 			hasRushTarget = TRUE;
@@ -7540,7 +7877,12 @@ void AIPlayer::doTactics()
 				if( ally->getID() == m_capturerID || ally->getID() == m_hijackerID || ally->getID() == m_scoutID[0] || ally->getID() == m_scoutID[1] )
 					continue;
 				AIUpdateInterface *aAI = ally->getAI();
-				if( aAI == nullptr || !aAI->isIdle() )
+				if (!aAI)
+					continue;
+				const Coord3D *goal = aAI->isMoving() ? aAI->getGoalPosition() : nullptr;
+				const Bool joining = plan.launch && plan.target && goal &&
+					sqr(goal->x - plan.rally.x) + sqr(goal->y - plan.rally.y) < sqr(120.0f);
+				if (!aAI->isIdle() && !joining)
 					continue;
 				const BodyModuleInterface *aBody = ally->getBodyModule();
 				const Real aMaxHp = (aBody != nullptr) ? aBody->getMaxHealth() : 0.0f;
@@ -7565,8 +7907,8 @@ void AIPlayer::doTactics()
 			}
 
 			const Bool earlyRush = (now < (UnsignedInt)(300 * LOGICFRAMES_PER_SECOND));
-			const Int minWave = rushOpening ? 2 : (earlyRush ? 3 : 5);
-			const Int reserveCount = earlyRush ? ((numAvail >= 4) ? 1 : 0) : max<Int>( 2, (numAvail * 3) / 10 );
+			const Int minWave = (joint || rushOpening) ? 2 : (earlyRush ? 3 : 5);
+			const Int reserveCount = joint ? numAvail / 4 : earlyRush ? ((numAvail >= 4) ? 1 : 0) : max<Int>( 2, (numAvail * 3) / 10 );
 			if( numAvail - reserveCount >= minWave )
 			{
 				for( Int i = 1; i < numAvail; ++i )
@@ -7600,7 +7942,7 @@ void AIPlayer::doTactics()
 				mid.y = (m_baseCenter.y + rushTarget.y) * 0.5f;
 				mid.z = TheTerrainLogic->getGroundHeight( mid.x, mid.y );
 
-				if( directDist > 900.0f && avgWaveDistSqr > sqr( 900.0f ) && (earlyRush || m_influence.enemyAt( mid.x, mid.y ) > 0.0f) )
+				if( directDist > 900.0f && avgWaveDistSqr > sqr( 900.0f ) && (earlyRush || (adaptive && rushIsStalled(m_player)) || m_influence.enemyAt( mid.x, mid.y ) > 0.0f) )
 				{
 					const Real perpX = -WWMath::Div_Safe( directDy, directDist, 0.0f );
 					const Real perpY = WWMath::Div_Safe( directDx, directDist, 0.0f );
@@ -7625,7 +7967,7 @@ void AIPlayer::doTactics()
 					const Real leftThreat = m_influence.enemyAt( leftFlank.x, leftFlank.y );
 					const Real rightThreat = m_influence.enemyAt( rightFlank.x, rightFlank.y );
 					if( WWMath::Fabs( leftThreat - rightThreat ) <= 1.0f )
-						waveMoveTarget = (((now / (UnsignedInt)(75 * LOGICFRAMES_PER_SECOND)) % 2) == 0) ? leftFlank : rightFlank;
+						waveMoveTarget = (((now / ((adaptive ? 60u : 75u) * LOGICFRAMES_PER_SECOND)) % 2) == 0) ? leftFlank : rightFlank;
 					else
 						waveMoveTarget = (leftThreat < rightThreat) ? leftFlank : rightFlank;
 				}
@@ -7636,6 +7978,7 @@ void AIPlayer::doTactics()
 					const Coord3D *dest = maverickIsLongRangeSiege( availUnits[ i ] ) ? &waveSiegePos : &waveMoveTarget;
 					availUnits[ i ]->getAI()->aiAttackMoveToPosition( dest, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI );
 				}
+				m_strategy = joint ? "Joint attack" : (rushOpening ? "Raiding economy" : "Attacking");
 				m_maverickLastRushFrame = now;
 			}
 		}
@@ -7783,8 +8126,11 @@ void AIPlayer::doRetreats()
 				const Bool isVeteran = unit->getVeterancyLevel() >= LEVEL_VETERAN;
 				const Bool outnumbered = m_influence.enemyAt( pos->x, pos->y ) > m_influence.friendAt( pos->x, pos->y ) * 1.5f;
 
-				if( (isVeteran && hpRatio < 0.35f) || (outnumbered && hpRatio < 0.25f) )
+				const Bool preserve = TheGameLogic->usesTeamStrategy();
+				const Bool valuable = isVeteran || (preserve && unit->getTemplate()->calcCostToBuild(m_player) >= 1200);
+				if( (valuable && hpRatio < (preserve ? 0.55f : 0.35f)) || (outnumbered && hpRatio < (preserve ? 0.45f : 0.25f)) )
 				{
+					m_strategy = "Retreating for repairs";
 					Object *bestTunnel = nullptr;
 					Real bestTunnelSqr = 0.0f;
 					Object *bestHeal = nullptr;

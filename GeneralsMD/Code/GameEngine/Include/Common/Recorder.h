@@ -178,6 +178,7 @@ public:
 
 	RecorderModeType getMode();												///< Returns the current operating mode.
 	Int getPlaybackSimulationRate() const { return m_playbackSimulationRate; }
+	Bool usesTeamStrategy() const { return !isPlaybackMode() || m_teamStrategyReplay; }
 	Bool isPlaybackMode() const { return m_mode == RECORDERMODETYPE_PLAYBACK || m_mode == RECORDERMODETYPE_SIMULATION_PLAYBACK; }
 	void initControls();															///< Show or Hide the Replay controls
 
@@ -199,6 +200,7 @@ public:
 	UnsignedInt getCRCCompareCount() const;
 	void cleanUpReplayFile();										///< after a crash, send replay/debug info to a central repository
 
+	void setMatchLabel(const GameInfo &game);
 	void setArchiveEnabled(Bool enable) { m_archiveReplays = enable; } ///< Enable or disable replay archiving.
 	void stopRecording();															///< Stop recording and close m_file.
 protected:
@@ -237,6 +239,9 @@ protected:
 	UnsignedInt m_replayWideCharBytes;
 
 	ReplayGameInfo m_gameInfo;
+	Bool m_teamStrategyReplay = FALSE;
+	AsciiString m_matchLabel;
+	Bool m_autoName = TRUE;
 	Bool m_wasDesync;
 
 	Bool m_doingAnalysis;

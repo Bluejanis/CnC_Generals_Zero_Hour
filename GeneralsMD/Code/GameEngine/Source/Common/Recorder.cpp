@@ -52,6 +52,9 @@
 #include "Common/CRCDebug.h"
 #include "Common/OptionPreferences.h"
 #include "Common/version.h"
+#include "Common/PlayerTemplate.h"
+#include "gitinfo.h"
+#include <string>
 #include <Utility/bit_adapter.h>
 
 // GeneralsX @feature fbraz3 04/10/2026 Upload replay to NGMP storage on game end
@@ -393,6 +396,7 @@ void RecorderClass::init() {
 
 	OptionPreferences optionPref;
 	m_archiveReplays = optionPref.getArchiveReplaysEnabled();
+	m_autoName = optionPref.getBool("AutoNameReplays", TRUE);
 }
 
 /**
@@ -665,7 +669,7 @@ void RecorderClass::startRecording(GameDifficulty diff, GameMode originalGameMod
 	DEBUG_LOG(("RecorderClass::startRecording - theSlotList = %s", theSlotList.str()));
 
 	// write slot list (starting spots, color, alliances, etc
-	m_file->writeFormat("%s", theSlotList.str());
+	m_file->writeFormat("GX=165;%s", theSlotList.str());
 	m_file->writeChar("\0");
 
 	m_file->writeFormat("%d", localIndex);
@@ -735,8 +739,9 @@ void RecorderClass::stopRecording() {
 		m_file->close();
 		m_file = nullptr;
 
-		if (m_archiveReplays)
+		if (m_archiveReplays || (m_autoName && !m_matchLabel.isEmpty()))
 			archiveReplay(m_fileName);
+		m_matchLabel.clear();
 
 		// GeneralsX @feature fbraz3 04/10/2026 Upload replay to NGMP storage on game end
 #if defined(SAGE_USE_NGMP)
@@ -755,9 +760,60 @@ void RecorderClass::stopRecording() {
 	m_fileName.clear();
 }
 
-/**
- * TheSuperHackers @feature Stubbjax 17/10/2025 Copy the replay file to the archive directory and rename it using the current timestamp.
- */
+static std::string replayToken(const char *text, size_t limit)
+{
+	std::string token;
+	for (; *text && token.size() < limit; ++text)
+		if ((*text >= 'a' && *text <= 'z') || (*text >= 'A' && *text <= 'Z') ||
+			(*text >= '0' && *text <= '9') || *text == '-')
+			token += *text;
+	return token;
+}
+
+void RecorderClass::setMatchLabel(const GameInfo &game)
+{
+	m_matchLabel.clear();
+	if (!m_autoName)
+		return;
+
+	std::string map = game.getMap().str();
+	map.erase(0, map.find_last_of("/\\") + 1);
+	const auto dot = map.rfind('.');
+	if (dot != std::string::npos)
+		map.resize(dot);
+	std::string label = replayToken(map.c_str(), 26) + "_v" + GitReleaseVersion;
+	if (game.getNoRushMinutes())
+		label += "_NR" + std::to_string(game.getNoRushMinutes());
+	Bool used[MAX_SLOTS] = {};
+	Bool first = TRUE;
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		const GameSlot *lead = game.getConstSlot(i);
+		if (!lead || !lead->isOccupied() || lead->getPlayerTemplate() < 0 || used[i])
+			continue;
+		label += first ? "_" : "_vs_";
+		first = FALSE;
+		for (Int j = i; j < MAX_SLOTS; ++j)
+		{
+			const GameSlot *slot = game.getConstSlot(j);
+			if (!slot || !slot->isOccupied() || slot->getPlayerTemplate() < 0 || used[j] ||
+				(j != i && (lead->getTeamNumber() < 0 || slot->getTeamNumber() != lead->getTeamNumber())))
+				continue;
+			used[j] = TRUE;
+			const PlayerTemplate *army = ThePlayerTemplateStore->getNthPlayerTemplate(slot->getPlayerTemplate());
+			if (i != j) label += "+";
+			std::string side = army ? army->getSide().str() : "Random";
+			if (side.find("America") == 0) side.replace(0, 7, "USA");
+			if (side.size() >= 7 && side.compare(side.size()-7, 7, "General") == 0) side.resize(side.size()-7);
+			if (side.find("USASuperWeapon") == 0) side = "USA-SW";
+			if (side.find("GLADemolition") == 0) side = "GLA-Demo";
+			label += replayToken(side.c_str(), 13);
+		}
+	}
+	if (!first)
+		m_matchLabel = label.c_str();
+}
+
 void RecorderClass::archiveReplay(AsciiString fileName)
 {
 	SYSTEMTIME st;
@@ -774,14 +830,25 @@ void RecorderClass::archiveReplay(AsciiString fileName)
 	if (!sourcePath.endsWith(extension))
 		sourcePath.concat(extension);
 
-	AsciiString destPath = getReplayArchiveDir();
-	TheFileSystem->createDirectory(destPath.str());
-
-	destPath.concat(archiveFileName);
-	destPath.concat(extension);
-
-	if (!CopyFile(sourcePath.str(), destPath.str(), FALSE))
+	if (!m_matchLabel.isEmpty())
+	{
+		archiveFileName.concat("_");
+		archiveFileName.concat(m_matchLabel);
+	}
+	const AsciiString directory = m_archiveReplays ? getReplayArchiveDir() : getReplayDir();
+	TheFileSystem->createDirectory(directory.str());
+	for (Int copy = 0; copy < 100; ++copy)
+	{
+		AsciiString destPath;
+		destPath.format("%s%s%s%s", directory.str(), archiveFileName.str(),
+			copy ? ("_" + std::to_string(copy)).c_str() : "", extension.str());
+		if (TheFileSystem->doesFileExist(destPath.str()))
+			continue;
+		if (CopyFile(sourcePath.str(), destPath.str(), TRUE))
+			return;
 		DEBUG_LOG(("RecorderClass::archiveReplay: Failed to copy %s to %s", sourcePath.str(), destPath.str()));
+		break;
+	}
 }
 
 /**
@@ -957,6 +1024,10 @@ Bool RecorderClass::readReplayHeader(ReplayHeader& header, const AsciiString& fi
 
 	// Read in the GameInfo
 	header.gameOptions = readAsciiString();
+	if (forPlayback)
+		m_teamStrategyReplay = header.gameOptions.startsWith("GX=165;");
+	if (header.gameOptions.startsWith("GX=165;"))
+		header.gameOptions = AsciiString(header.gameOptions.str() + 7);
 	m_gameInfo.reset();
 	m_gameInfo.enterGame();
 	DEBUG_LOG(("RecorderClass::readReplayHeader - GameInfo = %s", header.gameOptions.str()));

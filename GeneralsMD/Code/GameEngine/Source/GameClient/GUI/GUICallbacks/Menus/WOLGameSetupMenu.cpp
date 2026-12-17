@@ -1026,7 +1026,7 @@ static void StartPressed()
 		if (TheNGMPGame->amIHost() && !TheNGMPGame->hasLobbyRulesAgreement())
 		{
 			const UnicodeString message = TheGameText->FETCH_OR_SUBSTITUTE("GUI:LobbyRulesAwaitingPlayers",
-				L"Waiting for players to confirm No Rush and Rush AI teams. Use the same GeneralsX build.");
+				L"Waiting for compatible players. Everyone needs GeneralsX 1.6.5 and the same simulation speed.");
 			GadgetListBoxAddEntryText(listboxGameSetupChat, message, GameSpyColor[GSCOLOR_DEFAULT], -1, -1);
 			return;
 		}
@@ -3472,6 +3472,11 @@ WindowMsgHandledType WOLGameSetupMenuSystem( GameWindow *window, UnsignedInt msg
 					}
 					else
 					{
+						if (TheNGMPGame && !TheNGMPGame->hasLobbyRulesAgreement())
+						{
+							GadgetListBoxAddEntryText(listboxGameSetupChat, UnicodeString(L"Waiting for the host. Check that everyone uses GeneralsX 1.6.5 and the same simulation speed."), GameSpyColor[GSCOLOR_DEFAULT], -1, -1);
+							break;
+						}
 						// GeneralsX @feature Bluejanis 15/12/2026 The map or save must be here before the player can accept.
 						if (TheNGMPGame && LobbyTransfer::isTransferable(TheNGMPGame->getMap()) && TheNGMPGame->getLocalSlotNum() >= 0 &&
 							!TheNGMPGame->getSlot(TheNGMPGame->getLocalSlotNum())->hasMap())
