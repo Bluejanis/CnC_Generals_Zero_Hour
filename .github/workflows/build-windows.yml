@@ -7,6 +7,10 @@ permissions:
 on:
   workflow_call:
     inputs:
+      zero_hour_only:
+        type: boolean
+        default: false
+        description: "Skip the base game when only Zero Hour is packaged."
       checkout_ref:
         required: false
         type: string
@@ -22,6 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        zero_hour_only: ["${{ inputs.zero_hour_only && 'yes' || 'no' }}"]
         game:
           - id: generalsxzh
             name: Zero Hour
@@ -33,7 +38,8 @@ jobs:
             build_generals: "OFF"
             artifact_name: windows-x64-GeneralsXZH.zip
             ci_artifact_name: windows-x64-GeneralsXZH-replay-test-only.zip
-          - id: generalsx
+          - &base_game
+            id: generalsx
             name: Generals Base
             target: g_generals
             folder: Generals
@@ -43,6 +49,9 @@ jobs:
             build_generals: "ON"
             artifact_name: windows-x64-GeneralsX.zip
             ci_artifact_name: windows-x64-GeneralsX-ci-only.zip
+        exclude:
+          - zero_hour_only: "yes"
+            game: *base_game
 
     steps:
       - name: Checkout
