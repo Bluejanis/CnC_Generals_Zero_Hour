@@ -2,7 +2,9 @@ Unofficial GeneralsX Zero Hour build based on GeneralsX 1.5.0.
 
 All players need this release, otherwise matches with AI players go out of sync.
 
-## New in 1.6.5
+## New in 1.6.2
+
+### Team play and replays
 
 - Use the same build on every computer. LAN and Generals Online check the simulation profile and tick rate even with No Rush off.
 - Random starts favor nearby teammates and keep manually selected positions.
@@ -11,20 +13,20 @@ All players need this release, otherwise matches with AI players go out of sync.
 - Keep Last Replay and save an extra copy with the date, map, version, No Rush duration and armies grouped by team. Set AutoNameReplays to no in Options.ini to disable automatic naming.
 - Hold Alt during replay playback with the player list enabled to see spending, estimated army value and the latest AI decision alongside income.
 
-## Previously in 1.6.4
+### No Rush
 
 - Hosts can choose No Rush in Skirmish, LAN, and Generals Online custom lobbies. The choices are Off, 5m, 10m, 15m, and 20m.
 - While the countdown runs, hostile attacks and captures against a player's units and buildings in their starting base are blocked. You can scout enemy bases and fight in neutral territory. Scouts inside an enemy base can be attacked by that base's defenders.
 - AI armies prioritize supplies and renewable income, then prepare defenses in the final minute based on their scouting. They keep their Command Centers for the whole match.
 - Online guests confirm the host's rule before the match can start. Use matching versions on both sides of a LAN match.
 
-## New in 1.6.3
+### Rush AI
 
 - Added Rush AI as a selectable opponent. Its openings use both armies when the opponent faction is known.
 - Rush AI fields Humvees with Missile Defenders, uses Chinese Helix or War Factory openings by matchup, and pressures early with GLA Technicals.
-- Rush AI sells its Command Center once it has enough builders and a supply site. Loaded Humvees use passenger weapon range and a clear withdrawal path to kite.
+- Outside No Rush, Rush AI sells its Command Center once it has enough builders and a supply site. Loaded Humvees use passenger weapon range and a clear withdrawal path to kite.
 
-## New in 1.6.2
+### AI openings and economy
 
 - AI players build defenses where the closest enemies enter their base, for example at the side ramps on Defcon 6. Before, these defenses followed path markers that many maps do not have.
 - AI players keep their buildings and defenses on the level of their base, if there is space. In small bases, such as the top and bottom of Defcon 6, they built many of them down in the open.

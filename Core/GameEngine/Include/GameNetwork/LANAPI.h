@@ -304,7 +304,7 @@ struct LANMessage
 #if RTS_ZEROHOUR && defined(RTS_EXPERIMENTAL_60HZ_SIMULATION)
 	static constexpr uint32_t localSimulationProfile = 0x5A483607;
 #elif RTS_ZEROHOUR
-	// Zero Hour 1.6.5 changes team placement and AI orders.
+	// Zero Hour 1.6.2 changes team placement and AI orders.
 	static constexpr uint32_t localSimulationProfile = 0x5A483307;
 #else
 	static constexpr uint32_t localSimulationProfile = 0x474E3604;
