@@ -90,9 +90,15 @@ private:
 
 	int64_t m_lobbyRulesLobbyID = -1;
 	uint32_t m_lobbyRulesRevision = 0;
+	Int m_advertisedNoRushMinutes = 0;
 	Int m_lastLobbyRulesMinutes = 0;
 	std::chrono::steady_clock::time_point m_nextLobbyRulesSend;
-	std::map<int64_t, uint32_t> m_lobbyRulesAcknowledgements;
+	struct LobbyRuleAck
+	{
+		uint32_t connection;
+		uint32_t revision;
+	};
+	std::map<int64_t, LobbyRuleAck> m_lobbyRulesAcknowledgements;
 
 	Bool updateLobbyMessages();
 	void resetLobbyRules();

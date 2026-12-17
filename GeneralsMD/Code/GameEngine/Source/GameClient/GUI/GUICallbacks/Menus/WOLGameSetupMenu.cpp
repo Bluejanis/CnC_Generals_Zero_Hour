@@ -1264,7 +1264,7 @@ void WOLDisplayGameOptions()
 	if (comboBoxNoRush)
 	{
 		UpdateNoRushComboBox(comboBoxNoRush, theGame->getLobbyNoRushMinutes());
-		comboBoxNoRush->winEnable(theGame->amIHost() && !MultiplayerSave::hasSelectedSave(*theGame));
+		comboBoxNoRush->winEnable(FALSE);
 	}
 #else
 	GameSpyStagingRoom *theGame = TheGameSpyInfo->getCurrentStagingRoom();
@@ -1474,17 +1474,20 @@ void InitWOLGameGadgets()
   {
     GameWindow *cashLabel = TheWindowManager->winGetWindowFromId(parentWOLGameSetup,
         NAMEKEY("GameSpyGameOptionsMenu.wnd:StartingCashLabel"));
-    MakeRoomForNoRushInOptionsRow(comboBoxStartingCash, cashLabel, checkBoxUseStats, 26);
-    if (checkBoxLimitSuperweapons && comboBoxStartingCash)
+    if (cashLabel && comboBoxStartingCash)
     {
-      Int x, y, cashWidth, cashHeight;
-      checkBoxLimitSuperweapons->winGetPosition(&x, &y);
-      comboBoxStartingCash->winGetSize(&cashWidth, &cashHeight);
-      checkBoxLimitSuperweapons->winSetPosition(x - cashWidth * 23 / 104, y);
+      Int x, y, width, height;
+      cashLabel->winGetPosition(&x, &y);
+      cashLabel->winGetSize(&width, &height);
+      const Int trim = width / 8;
+      cashLabel->winSetSize(width - trim, height);
+      comboBoxStartingCash->winGetPosition(&x, &y);
+      comboBoxStartingCash->winSetPosition(x - trim, y);
     }
+    MakeRoomForNoRushInOptionsRow(comboBoxStartingCash, cashLabel, checkBoxUseStats, 6);
     comboBoxNoRush = CreateNoRushComboBox(comboBoxStartingCash, TheNGMPGame->getLobbyNoRushMinutes());
     if (comboBoxNoRush)
-      comboBoxNoRush->winEnable(TheNGMPGame->amIHost() && !MultiplayerSave::hasSelectedSave(*TheNGMPGame));
+      comboBoxNoRush->winEnable(FALSE);
   }
 #endif
   checkBoxLimitArmies = TheWindowManager->winGetWindowFromId( parentWOLGameSetup, checkBoxLimitArmiesID );
@@ -3316,19 +3319,6 @@ WindowMsgHandledType WOLGameSetupMenuSystem( GameWindow *window, UnsignedInt msg
 					break;
 				GameWindow *control = (GameWindow *)mData1;
 				Int controlID = control->winGetWindowId();
-#if defined(SAGE_USE_NGMP)
-        if (control == comboBoxNoRush)
-        {
-          const Int minutes = GetNoRushComboBoxMinutes(comboBoxNoRush);
-          if (TheNGMPGame && TheNGMPGame->amIHost() && !MultiplayerSave::hasSelectedSave(*TheNGMPGame) &&
-              minutes >= 0 && minutes != TheNGMPGame->getNoRushMinutes())
-          {
-            TheNGMPGame->setNoRushMinutes(minutes);
-            TheNGMPGame->StopCountdown();
-          }
-          break;
-        }
-#endif
         if ( controlID == comboBoxStartingCashID )
         {
           handleStartingCashSelection();

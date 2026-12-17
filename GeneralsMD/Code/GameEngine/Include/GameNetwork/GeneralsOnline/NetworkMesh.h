@@ -11,6 +11,8 @@
 #include <vector>
 #include <string>
 #include <functional>
+#include <memory>
+#include <deque>
 #include <cstdint>
 #include <thread>
 #include <atomic>
@@ -89,7 +91,8 @@ public:
 		       m_State != EConnectionState::CONNECTION_DISCONNECTED;
 	}
 
-	int Recv(SteamNetworkingMessage_t** pMsg);
+	int Recv(SteamNetworkingMessage_t** pMsg, bool lobby = false);
+	void discardEarlyGamePackets() { m_earlyGamePackets.clear(); }
 
 	int GetHighestHistoricalLatency()
 	{
@@ -127,6 +130,13 @@ public:
 	std::string m_strMiddlewareID = std::string("NOT SET");
 
 	void LiteUpdateForAC();
+
+private:
+	struct ReleasePacket
+	{
+		void operator()(SteamNetworkingMessage_t *packet) const { packet->Release(); }
+	};
+	std::deque<std::unique_ptr<SteamNetworkingMessage_t, ReleasePacket>> m_earlyGamePackets;
 };
 
 class NetworkMesh

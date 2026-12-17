@@ -61,6 +61,7 @@
 #include "GameClient/KeyDefs.h"
 #include "GameClient/GadgetTextEntry.h"
 #include "GameClient/GadgetCheckBox.h"
+#include "GameClient/GadgetPushButton.h"
 #include "GameClient/GadgetComboBox.h"
 #include "GameClient/GadgetListBox.h"
 #include "GameNetwork/GameSpy/GSConfig.h"
@@ -75,6 +76,7 @@
 #include "GameNetwork/GeneralsOnline/OnlineServices_Manager.h"
 #include "GameNetwork/GeneralsOnline/OnlineServices_LobbyInterface.h"
 #include "GameNetwork/GeneralsOnline/NGMP_interfaces.h"
+#include "GameNetwork/GeneralsOnline/NGMP_Helpers.h"
 #include "GameClient/MapUtil.h"
 #include "Common/QuotedPrintable.h"
 #endif
@@ -97,6 +99,18 @@ static NameKeyType checkBoxUseStatsID = NAMEKEY_INVALID;
 
 static GameWindow *parentPopup = nullptr;
 static GameWindow *textEntryGameName = nullptr;
+#if defined(SAGE_USE_NGMP)
+static GameWindow *noRushButton = nullptr;
+static Int noRushMinutes = 0;
+
+static void updateNoRushButton()
+{
+	UnicodeString label(L"No Rush: Off");
+	if (noRushMinutes)
+		label.format(L"No Rush: %dm", noRushMinutes);
+	GadgetButtonSetText(noRushButton, label);
+}
+#endif
 static GameWindow *buttonCreateGame = nullptr;
 static GameWindow *checkBoxAllowObservers = nullptr;
 static GameWindow *textEntryGameDescription = nullptr;
@@ -356,6 +370,33 @@ void PopupHostGameInit( WindowLayout *layout, void *userData )
 	buttonCreateGameID = TheNameKeyGenerator->nameToKey("PopupHostGame.wnd:ButtonCreateGame");
 	buttonCreateGame = TheWindowManager->winGetWindowFromId(parentPopup, buttonCreateGameID);
 
+#if defined(SAGE_USE_NGMP)
+	noRushMinutes = 0;
+	Int x, y, width, height;
+	textEntryGamePassword->winGetPosition(&x, &y);
+	textEntryGamePassword->winGetSize(&width, &height);
+	const Int buttonWidth = width * 2 / 5;
+	textEntryGamePassword->winSetSize(width - buttonWidth - width / 40, height);
+	WinInstanceData appearance;
+	appearance.init();
+	appearance = *buttonCreateGame->winGetInstanceData();
+	appearance.m_text = nullptr;
+	appearance.m_tooltip = nullptr;
+	appearance.m_videoBuffer = nullptr;
+	appearance.m_id = NAMEKEY("PopupHostGame.wnd:ButtonNoRush");
+	appearance.m_decoratedNameString = "PopupHostGame.wnd:ButtonNoRush";
+	appearance.m_textLabelString.clear();
+	appearance.m_tooltipString.clear();
+	noRushButton = TheWindowManager->gogoGadgetPushButton(parentPopup, buttonCreateGame->winGetStatus(),
+		x + width - buttonWidth, y, buttonWidth, height, &appearance, nullptr, FALSE);
+	if (noRushButton)
+	{
+		noRushButton->winSetOwner(buttonCreateGame->winGetOwner());
+		noRushButton->winSetFont(textEntryGamePassword->winGetFont());
+		updateNoRushButton();
+	}
+#endif
+
 	buttonCancelID = TheNameKeyGenerator->nameToKey("PopupHostGame.wnd:ButtonCancel");
 	buttonCancel = TheWindowManager->winGetWindowFromId(parentPopup, buttonCancelID);
 
@@ -548,6 +589,16 @@ WindowMsgHandledType PopupHostGameSystem( GameWindow *window, UnsignedInt msg, W
 			GameWindow *control = (GameWindow *)mData1;
 			Int controlID = control->winGetWindowId();
 
+#if defined(SAGE_USE_NGMP)
+			if (control == noRushButton)
+			{
+				noRushMinutes += GameInfo::NO_RUSH_STEP_MINUTES;
+				if (noRushMinutes > GameInfo::NO_RUSH_MAX_MINUTES)
+					noRushMinutes = 0;
+				updateNoRushButton();
+				break;
+			}
+#endif
       if( controlID == buttonCancelID )
 			{
 				parentPopup = nullptr;
@@ -629,6 +680,26 @@ void createGame()
 	Bool bAllowObservers = GadgetCheckBoxIsChecked(checkBoxAllowObservers);
 
 	UnicodeString gameName = GadgetTextEntryGetText(textEntryGameName);
+	std::string title = NGMP::UnicodeToUTF8(gameName);
+	for (Int duration = GameInfo::NO_RUSH_STEP_MINUTES; duration <= GameInfo::NO_RUSH_MAX_MINUTES;
+		duration += GameInfo::NO_RUSH_STEP_MINUTES)
+	{
+		const std::string tag = "[NoRush:" + std::to_string(duration) + "]";
+		size_t pos;
+		while ((pos = title.find(tag)) != std::string::npos)
+			title.erase(pos, tag.size());
+	}
+	gameName = NGMP::UTF8ToUnicode(title);
+	gameName.trim();
+	if (gameName.isEmpty())
+		gameName = UnicodeString(L"Generals Online Lobby");
+	if (noRushMinutes)
+	{
+		UnicodeString tagged;
+		tagged.format(L"[NoRush:%d] ", noRushMinutes);
+		tagged.concat(gameName);
+		gameName = tagged;
+	}
 
 	// GeneralsX @bugfix Bluejanis 16/11/2026 Drop the name left over from the last joined lobby
 	if (TheGameSpyGame)

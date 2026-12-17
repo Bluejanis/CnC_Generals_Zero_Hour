@@ -369,6 +369,8 @@ void OnSteamNetConnectionStatusChanged(SteamNetConnectionStatusChangedCallback_t
 				{
 					PlayerConnection& plrConnection = connections[connectionID];
 					plrConnection.UpdateState(EConnectionState::CONNECTING_DIRECT, pMesh);
+					if (plrConnection.m_hSteamConnection != pInfo->m_hConn)
+						plrConnection.discardEarlyGamePackets();
 					plrConnection.m_hSteamConnection = pInfo->m_hConn;
 				}
 				else
@@ -385,7 +387,7 @@ void OnSteamNetConnectionStatusChanged(SteamNetConnectionStatusChangedCallback_t
 					{
 						PlayerConnection newConn(remoteUserID, pInfo->m_hConn);
 						newConn.UpdateState(EConnectionState::CONNECTING_DIRECT, pMesh);
-						connections[remoteUserID] = newConn;
+						connections[remoteUserID] = std::move(newConn);
 						connectionID = remoteUserID;
 					}
 				}
@@ -629,7 +631,7 @@ void NetworkMesh::StartConnectionSignalling(const char* szMiddlewareID, int64_t 
 	PlayerConnection newConnection(remoteUserID, hConn);
 	newConnection.m_ConnectionType = EConnectionType::BuiltIn_ValveSockets;
 	newConnection.m_SignallingAttempts = 1;
-	m_mapConnections[remoteUserID] = newConnection;
+	m_mapConnections[remoteUserID] = std::move(newConnection);
 
 	fprintf(stderr, "[STEAM NETWORKING] ConnectP2PCustomSignaling started to user %lld (conn=%u, attempt=1)\n", (long long)remoteUserID, hConn);
 	fflush(stderr);
@@ -844,6 +846,7 @@ void PlayerConnection::UpdateLatencyHistogram()
 
 void PlayerConnection::Close()
 {
+	m_earlyGamePackets.clear();
 	if (m_hSteamConnection != k_HSteamNetConnection_Invalid && SteamNetworkingSockets())
 	{
 		SteamNetworkingSockets()->CloseConnection(m_hSteamConnection, 0, "Graceful disconnect", false);
@@ -862,11 +865,36 @@ bool PlayerConnection::IsIPV4()
 	return info.m_addrRemote.IsIPv4();
 }
 
-int PlayerConnection::Recv(SteamNetworkingMessage_t** pMsg)
+int PlayerConnection::Recv(SteamNetworkingMessage_t** pMsg, bool lobby)
 {
 	if (m_hSteamConnection != k_HSteamNetConnection_Invalid && SteamNetworkingSockets())
 	{
-		return SteamNetworkingSockets()->ReceiveMessagesOnConnection(m_hSteamConnection, pMsg, 255);
+		// Game packets can beat the start notification on the separate lobby socket.
+		if (!lobby && !m_earlyGamePackets.empty())
+		{
+			int count = 0;
+			while (!m_earlyGamePackets.empty())
+			{
+				pMsg[count++] = m_earlyGamePackets.front().release();
+				m_earlyGamePackets.pop_front();
+			}
+			return count;
+		}
+		const int count = SteamNetworkingSockets()->ReceiveMessagesOnConnection(m_hSteamConnection, pMsg, 255);
+		if (!lobby || count <= 0)
+			return count;
+		int kept = 0;
+		for (int i = 0; i < count; ++i)
+		{
+			auto *packet = pMsg[i];
+			if (packet->m_cbSize > 0 && packet->m_cbSize <= 65536 &&
+				static_cast<const uint8_t *>(packet->GetData())[0] == static_cast<uint8_t>(ENetworkChannels::Game) &&
+				m_earlyGamePackets.size() < 255)
+				m_earlyGamePackets.emplace_back(packet);
+			else
+				pMsg[kept++] = packet;
+		}
+		return kept;
 	}
 	return -1;
 }
@@ -1053,7 +1081,7 @@ bool PlayerConnection::IsIPV4()
 	return true;
 }
 
-int PlayerConnection::Recv(SteamNetworkingMessage_t**)
+int PlayerConnection::Recv(SteamNetworkingMessage_t**, bool)
 {
 	return 0;
 }
