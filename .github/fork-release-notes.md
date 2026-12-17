@@ -2,6 +2,13 @@ Unofficial GeneralsX Zero Hour build based on GeneralsX 1.5.0.
 
 All players need this release, otherwise matches with AI players go out of sync.
 
+## New in 1.6.3
+
+- On Hostile Dawn, place an Air Force General in the corner between two allies on a three-player team. Maverick and Rush automatically coordinate the pocket and flanks. You can play any of the three roles yourself.
+- The pocket builds King Raptors, patrols friendly airspace and attacks in pairs. Against GLA, Stealth Fighters use Bunker Busters and the Raptors target the same tunnel to catch the evacuation.
+- Flanks contest oil derricks, provide anti-air cover and reinforce the pocket. The AI can share a flank supply once its owner has a second source and enough cash.
+- Use matching 1.6.3 builds for every player. Replay playback distinguishes these orders from 1.6.2.
+
 ## New in 1.6.2
 
 ### Team play and replays

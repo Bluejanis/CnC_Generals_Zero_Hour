@@ -29,6 +29,8 @@
 #define DEFINE_LOCOMOTORSET_NAMES
 
 #include "Common/ActionManager.h"
+#include "Common/Player.h"
+#include "GameLogic/AIPlayer.h"
 #include "Common/GlobalData.h"
 #include "Common/MiscAudio.h"
 #include "Common/ThingFactory.h"
@@ -368,8 +370,20 @@ public:
 			return STATE_FAILURE;
 		}
 
-		// just stay where we are.
-		jetAI->setLocomotorGoalNone();
+		// Keep displaced aircraft over friendly ground while the existing
+		// parking search runs. Low fuel damage still applies normally.
+		const Player *owner = jet->getControllingPlayer();
+		const AIPlayer *controller = owner ? owner->getComputerController() : nullptr;
+		Coord3D hold;
+		if (controller && controller->isWingPocket() && controller->getBaseCenter(&hold))
+		{
+			const UnsignedInt phase = TheGameLogic->getFrame() / (3u * LOGICFRAMES_PER_SECOND);
+			hold.x += (phase % 2) ? 195.0f : -195.0f;
+			hold.y += Real(Int(jet->getID() % 5) - 2) * 40.0f;
+			jetAI->setLocomotorGoalPositionExplicit(hold);
+		}
+		else
+			jetAI->setLocomotorGoalNone();
 
 		Real damageRate = jetAI->friend_getOutOfAmmoDamagePerSecond();
 		if (damageRate > 0)

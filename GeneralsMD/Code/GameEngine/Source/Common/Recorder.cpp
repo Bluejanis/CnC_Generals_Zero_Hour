@@ -669,7 +669,7 @@ void RecorderClass::startRecording(GameDifficulty diff, GameMode originalGameMod
 	DEBUG_LOG(("RecorderClass::startRecording - theSlotList = %s", theSlotList.str()));
 
 	// write slot list (starting spots, color, alliances, etc
-	m_file->writeFormat("GX=165;%s", theSlotList.str());
+	m_file->writeFormat("GX=166;%s", theSlotList.str());
 	m_file->writeChar("\0");
 
 	m_file->writeFormat("%d", localIndex);
@@ -1025,8 +1025,11 @@ Bool RecorderClass::readReplayHeader(ReplayHeader& header, const AsciiString& fi
 	// Read in the GameInfo
 	header.gameOptions = readAsciiString();
 	if (forPlayback)
-		m_teamStrategyReplay = header.gameOptions.startsWith("GX=165;");
-	if (header.gameOptions.startsWith("GX=165;"))
+	{
+		m_wingReplay = header.gameOptions.startsWith("GX=166;");
+		m_teamStrategyReplay = m_wingReplay || header.gameOptions.startsWith("GX=165;");
+	}
+	if (header.gameOptions.startsWith("GX=165;") || header.gameOptions.startsWith("GX=166;"))
 		header.gameOptions = AsciiString(header.gameOptions.str() + 7);
 	m_gameInfo.reset();
 	m_gameInfo.enterGame();

@@ -1026,7 +1026,7 @@ static void StartPressed()
 		if (TheNGMPGame->amIHost() && !TheNGMPGame->hasLobbyRulesAgreement())
 		{
 			const UnicodeString message = TheGameText->FETCH_OR_SUBSTITUTE("GUI:LobbyRulesAwaitingPlayers",
-				L"Waiting for compatible players. Everyone needs GeneralsX 1.6.2 and the same simulation speed.");
+				L"Waiting for compatible players. Everyone needs GeneralsX 1.6.3 and the same simulation speed.");
 			GadgetListBoxAddEntryText(listboxGameSetupChat, message, GameSpyColor[GSCOLOR_DEFAULT], -1, -1);
 			return;
 		}
@@ -3474,7 +3474,7 @@ WindowMsgHandledType WOLGameSetupMenuSystem( GameWindow *window, UnsignedInt msg
 					{
 						if (TheNGMPGame && !TheNGMPGame->hasLobbyRulesAgreement())
 						{
-							GadgetListBoxAddEntryText(listboxGameSetupChat, UnicodeString(L"Waiting for the host. Check that everyone uses GeneralsX 1.6.2 and the same simulation speed."), GameSpyColor[GSCOLOR_DEFAULT], -1, -1);
+							GadgetListBoxAddEntryText(listboxGameSetupChat, UnicodeString(L"Waiting for the host. Check that everyone uses GeneralsX 1.6.3 and the same simulation speed."), GameSpyColor[GSCOLOR_DEFAULT], -1, -1);
 							break;
 						}
 						// GeneralsX @feature Bluejanis 15/12/2026 The map or save must be here before the player can accept.

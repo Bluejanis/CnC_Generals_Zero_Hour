@@ -234,6 +234,7 @@ public:
 
   UnsignedShort getSuperweaponRestriction() const; ///< Get any optional limits on superweapons
   void setSuperweaponRestriction();
+  Bool usesWingStrategy() const { return m_wingStrategy; }
   Bool usesTeamStrategy() const { return m_teamStrategy; }
   UnsignedShort getNoRushMinutes() const { return m_noRushMinutes; }
   UnsignedInt getNoRushEndFrame() const;
@@ -458,6 +459,7 @@ public:
   UnsignedShort m_superweaponRestriction;
   UnsignedShort m_noRushMinutes = 0;
   Bool m_teamStrategy = FALSE;
+  Bool m_wingStrategy = FALSE;
 
 	LoadScreen *getLoadScreen( Bool loadSaveGame );
 	LoadScreen *m_loadScreen;

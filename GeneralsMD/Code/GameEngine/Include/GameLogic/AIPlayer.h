@@ -193,6 +193,7 @@ public:
 	GameDifficulty getAIDifficulty() const;
 	void setAIDifficulty(GameDifficulty difficulty) {m_difficulty = difficulty;}
 	const char *getStrategy() const { return m_strategy; }
+	Bool isWingPocket() const { return m_wingRole == WingPocket; }
 	Bool isRushAI() const { return m_isRushAI; }
 	void setRushAI(Bool isRush) { m_isRushAI = isRush; }
 	Bool isMaverickAI() const { return m_isMaverickAI; }
@@ -286,6 +287,23 @@ protected:
 	void doAdaptiveEconomy();
 	void trainCounters();
 	void doRushOpening();
+	void updateWing();
+	void assignWing();
+	void wingSorties();
+	void wingFlank();
+	void wingSupply();
+	enum WingRole { WingPending, WingPocket, WingFlank, WingNone };
+	WingRole m_wingRole = WingPending;
+	ObjectID m_wingBomber = INVALID_ID;
+	ObjectID m_wingPartner = INVALID_ID;
+	ObjectID m_wingTarget = INVALID_ID;
+	UnsignedInt m_wingLaunch = 0;
+	Coord3D m_wingPocket{};
+	Coord3D m_wingOil{};
+	UnsignedInt m_wingNext = 0;
+	ObjectID m_wingTunnel = INVALID_ID;
+	UnsignedInt m_wingImpact = 0;
+	ObjectID m_wingGuard[4] = {INVALID_ID, INVALID_ID, INVALID_ID, INVALID_ID};
 	Bool rushHasKnownOpponent(const char *faction);
 	Int rushWarFactoryLimit();
 	void queueRushStructure(KindOfType kind, Int goal);

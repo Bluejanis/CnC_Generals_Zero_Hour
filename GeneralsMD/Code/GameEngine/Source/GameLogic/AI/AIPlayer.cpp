@@ -74,6 +74,27 @@
 
 
 #define SUPPLY_CENTER_CLOSE_DIST (20*PATHFIND_CELL_SIZE_F)
+// GeneralsX @feature Codex 17/12/2026 Hostile Dawn team roles.
+// Select by the actual starts, not player order. The pocket is the corner
+// between two perpendicular flanks. Manual mixed teams keep normal tactics.
+namespace {
+Real wingDist(const Coord3D &a, const Coord3D &b)
+{
+	return sqr(a.x-b.x) + sqr(a.y-b.y);
+}
+Bool wingAA(const Object *unit)
+{
+	const auto name = unit->getTemplate()->getName();
+	return strstr(name.str(), "QuadCannon") || strstr(name.str(), "TankGattling") || strstr(name.str(), "GattlingTank");
+}
+Bool wingFinished(const Object *obj)
+{
+	return obj && !obj->isEffectivelyDead() && !obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) &&
+		!obj->testStatus(OBJECT_STATUS_SOLD);
+}
+}
+
+
 
 #define USE_DOZER 1
 
@@ -303,6 +324,29 @@ void AIPlayer::queueSupplyTruck()
 	{
 		if (info->isSupplyBuilding() == false) continue;
 		Int desiredGatherers = info->getDesiredGatherers();
+		if (m_wingRole==WingPocket)
+		{
+			const Bool shared = wingDist(*info->getLocation(),m_wingPocket)>sqr(425.0f) &&
+				(info->getLocation()->x-m_wingPocket.x)*(info->getLocation()->y-m_wingPocket.y)<0;
+			desiredGatherers=shared?1:2;
+			if (shared)
+			{
+				// Leave the shared source to a struggling ally. Never interrupt
+				// a loaded helicopter on its way to drop off a shipment.
+				for (Object *ally=TheGameLogic->getFirstObject();ally;ally=ally->getNextObject())
+				{
+					if (ally->getControllingPlayer()==m_player || !ally->isKindOf(KINDOF_FS_SUPPLY_CENTER) ||
+						m_player->getRelationship(ally->getTeam())!=ALLIES || !wingFinished(ally) ||
+						wingDist(*ally->getPosition(),*info->getLocation())>sqr(425.0f)) continue;
+					if (ally->getControllingPlayer()->getMoney()->countMoney()<800 &&
+						m_player->getMoney()->countMoney()>4500) desiredGatherers=0;
+					break;
+				}
+				if (!desiredGatherers) continue;
+			}
+		}
+		else if (m_wingRole==WingFlank && wingDist(*info->getLocation(),m_wingPocket)<sqr(970.0f))
+			desiredGatherers=min(desiredGatherers,m_player->getSide().startsWith("GLA")?5:2);
 		Int curGatherers = info->getCurrentGatherers();
 
 		if (curGatherers>=desiredGatherers) {
@@ -1789,8 +1833,8 @@ Bool AIPlayer::isPossibleToBuildTeam( TeamPrototype *proto, Bool requireIdleFact
 // ------------------------------------------------------------------------------------------------
 Bool AIPlayer::isAGoodIdeaToBuildTeam( TeamPrototype *proto )
 {
-	if (TheGameLogic->isNoRushEconomyPhase() && !preparingArmy() &&
-		(TheGameLogic->usesTeamStrategy() || !isSkirmishAI()))
+	if (m_wingRole==WingPocket || (TheGameLogic->isNoRushEconomyPhase() && !preparingArmy() &&
+		(TheGameLogic->usesTeamStrategy() || !isSkirmishAI())))
 	{
 		const TeamTemplateInfo *plan = proto->getTemplateInfo();
 		for (Int i = 0; i < plan->m_numUnitsInfo; ++i)
@@ -1804,7 +1848,7 @@ Bool AIPlayer::isAGoodIdeaToBuildTeam( TeamPrototype *proto )
 			auto support = MAKE_KINDOF_MASK(KINDOF_STRUCTURE);
 			support.set(KINDOF_DOZER);
 			support.set(KINDOF_HARVESTER);
-			if (m_player->countObjects(combat, support) >= 4)
+			if (m_wingRole==WingPocket || m_player->countObjects(combat, support) >= 4)
 				return FALSE;
 			break;
 		}
@@ -3621,7 +3665,8 @@ void AIPlayer::update()
 
 	const Bool noRushMatch = TheGameLogic->getNoRushMinutes() != 0;
 	const Bool stalled = isRushAI() && !noRushMatch && rushIsStalled(m_player);
-	if (isRushAI() && !noRushMatch && !stalled)
+	updateWing();
+	if (isRushAI() && !noRushMatch && !stalled && m_wingRole!=WingPocket)
 		doRushOpening();
 
 	doBaseBuilding();		// See if it's time to build another building.
@@ -5461,7 +5506,7 @@ void AIPlayer::doAdaptiveEconomy()
 	if( --m_expansionTimer > 0 )
 	{
 		// Keep production moving between the more expensive expansion checks.
-		if (adaptive && isMaverickAI() && excess && !TheGameLogic->isNoRushEconomyPhase() &&
+		if (m_wingRole!=WingPocket && adaptive && isMaverickAI() && excess && !TheGameLogic->isNoRushEconomyPhase() &&
 			m_expansionTimer % (2 * LOGICFRAMES_PER_SECOND) == 0)
 			trainCounters();
 		return;
@@ -5480,6 +5525,7 @@ void AIPlayer::doAdaptiveEconomy()
 		return;
 
 	investInSecondaryIncome();
+	if (m_wingRole==WingPocket) return;
 	if (adaptive && (isMaverickAI() || preparingArmy()))
 	{
 		trainCounters();
@@ -6786,6 +6832,549 @@ static void rushUseHelix(Object *helix, Player *player, const Coord3D &home, con
 	}
 }
 
+void AIPlayer::assignWing()
+{
+	Player *team[3];
+	Coord3D starts[3];
+	Int count = 0, enemies = 0;
+	m_wingRole = WingNone;
+	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+	{
+		Player *p = ThePlayerList->getNthPlayer(i);
+		if (!p->isPlayableSide() || !p->isPlayerActive())
+			continue;
+		if (p != m_player && m_player->getRelationship(p->getDefaultTeam()) != ALLIES)
+		{
+			++enemies;
+			continue;
+		}
+		if (count == 3 || !maverickStartPositionLoc(p->getMpStartIndex(), &starts[count]))
+			return;
+		team[count++] = p;
+	}
+	if (count != 3 || enemies != 3)
+		return;
+	for (Int i = 0; i < 3; ++i)
+	{
+		if (team[i]->getSide() != "AmericaAirForceGeneral")
+			continue;
+		const Coord3D &left = starts[(i + 1) % 3], &right = starts[(i + 2) % 3];
+		if (wingDist(starts[i], left) > sqr(1320.0f) || wingDist(starts[i], right) > sqr(1320.0f) ||
+		    wingDist(left, right) < sqr(1350.0f))
+			continue;
+		m_wingPocket = starts[i];
+		m_wingRole = team[i] == m_player ? WingPocket : WingFlank;
+		// The two clusters of four oil derricks are fixed map landmarks.
+		m_wingOil = m_baseCenter.x > m_baseCenter.y ? Coord3D{3020, 340, 0} : Coord3D{300, 3160, 0};
+		m_wingOil.z = TheTerrainLogic->getGroundHeight(m_wingOil.x, m_wingOil.y);
+		return;
+	}
+}
+
+void AIPlayer::wingSupply()
+{
+	if (hasPlannedSupplyCenter() || m_player->getMoney()->countMoney() < 2200)
+		return;
+	const ThingTemplate *supplyType = nullptr;
+	Int centers = 0;
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+	{
+		if (o->getControllingPlayer() != m_player || !o->isKindOf(KINDOF_FS_SUPPLY_CENTER) || o->isEffectivelyDead())
+			continue;
+		++centers;
+		if (wingFinished(o))
+			supplyType = o->getTemplate();
+	}
+	if (!supplyType || centers >= (isWingPocket() ? 3 : 2))
+		return;
+	if (m_wingRole == WingFlank)
+	{
+		// Secure the second local dock before the pocket requests a share.
+		Object *second = findSupplyCenter(4500);
+		if (second && wingDist(*second->getPosition(), m_baseCenter) < sqr(900.0f) &&
+		    isLocationSafe(second->getPosition(), supplyType))
+			buildBySupplies(4500, supplyType->getName(), FALSE);
+		return;
+	}
+	// Share only the inner dock of a solvent flank with another income source.
+	// Treat human teammate supplies as reserved unless they have spare capacity.
+	for (Object *dock = TheGameLogic->getFirstObject(); dock; dock = dock->getNextObject())
+	{
+		if (!dock->isKindOf(KINDOF_SUPPLY_SOURCE) || !dock->isKindOf(KINDOF_STRUCTURE) || dock->isEffectivelyDead() ||
+		    !maverickKnowsAbout(dock, m_player->getPlayerIndex()))
+			continue;
+		const Coord3D &pos = *dock->getPosition();
+		const Real d = wingDist(pos, m_wingPocket);
+		if (d < sqr(610.0f) || d > sqr(810.0f) || isCloserToEnemy(&pos))
+			continue;
+		static const NameKeyType warehouseKey = NAMEKEY("SupplyWarehouseDockUpdate");
+		auto warehouse = (SupplyWarehouseDockUpdate *)dock->findUpdateModule(warehouseKey);
+		if (!warehouse || warehouse->getBoxesStored() * TheGlobalData->m_baseValuePerSupplyBox < 4500)
+			continue;
+		Player *partner = nullptr;
+		Int collectors = 0;
+		Bool taken = FALSE;
+		for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+		{
+			if (obj->isEffectivelyDead() || wingDist(*obj->getPosition(), pos) > sqr(340.0f))
+				continue;
+			if (obj->getControllingPlayer() == m_player)
+				taken |= obj->isKindOf(KINDOF_FS_SUPPLY_CENTER);
+			else if (m_player->getRelationship(obj->getTeam()) == ALLIES)
+			{
+				if (obj->isKindOf(KINDOF_FS_SUPPLY_CENTER) && wingFinished(obj))
+					partner = obj->getControllingPlayer();
+				if (obj->isKindOf(KINDOF_HARVESTER))
+					++collectors;
+			}
+		}
+		if (taken || !partner || partner->getMoney()->countMoney() < 1200 ||
+		    partner->countObjects(MAKE_KINDOF_MASK(KINDOF_FS_SUPPLY_CENTER), KINDOFMASK_NONE) < 2 ||
+		    collectors > (partner->getSide().startsWith("GLA") ? 5 : 2))
+			continue;
+		Coord3D site = maverickComputeOffsetToward(pos, m_wingPocket, 175.0f);
+		if (m_player->canBuild(supplyType) && isLocationSafe(&site, supplyType))
+		{
+			buildSpecificBuildingNearPosition(supplyType->getName(), &site);
+			return;
+		}
+	}
+}
+
+void AIPlayer::wingFlank()
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	Object *threat = nullptr;
+	Real closest = sqr(680.0f);
+	Object *units[64];
+	Int count = 0;
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+	{
+		if (o->isEffectivelyDead() || o->isContained() || !o->isKindOf(KINDOF_CAN_ATTACK) ||
+		    o->isKindOf(KINDOF_STRUCTURE) || o->isKindOf(KINDOF_PROJECTILE))
+			continue;
+		if (o->getControllingPlayer() == m_player && o->getAI() && !o->isKindOf(KINDOF_AIRCRAFT) &&
+		    !o->isKindOf(KINDOF_DOZER) && !o->isKindOf(KINDOF_HARVESTER) && !isRadarVan(o->getTemplate()) &&
+		    (wingAA(o) || maverickTemplateCanAttackAir(o->getTemplate())) && count < 64)
+			units[count++] = o;
+		else if (m_player->getRelationship(o->getTeam()) == ENEMIES &&
+		         wingDist(*o->getPosition(), m_wingPocket) < closest &&
+		         maverickKnowsAbout(o, m_player->getPlayerIndex()) && !TheGameLogic->isNoRushProtected(o, m_player))
+		{
+			threat = o;
+			closest = wingDist(*o->getPosition(), m_wingPocket);
+		}
+	}
+	const Bool early = TheGameLogic->isNoRushEconomyPhase() && !preparingArmy();
+	if (now % (6 * LOGICFRAMES_PER_SECOND) == 0 && !threat)
+		wingSupply();
+	const Int goal = threat ? 12 : (early ? (isRushAI() ? 4 : 3) : (isRushAI() ? 14 : 10));
+	if (count < goal && m_player->getMoney()->countMoney() > (early ? 2250u : 900u))
+	{
+		const auto side = m_player->getSide();
+		if (side.startsWith("GLA"))
+			queueRushUnit("VehicleQuadCannon");
+		if (side.startsWith("China"))
+			queueRushUnit("TankGattling");
+	}
+	if (!count)
+	{
+		for (auto &id : m_wingGuard)
+			id = INVALID_ID;
+		return;
+	}
+	const Int need = min(count, threat ? 4 : (isRushAI() ? 3 : 2));
+	const Coord3D goalPos = threat ? *threat->getPosition() : m_wingOil;
+	for (Int i = 0; i < need; ++i)
+	{
+		Int best = i;
+		for (Int j = i; j < count; ++j)
+			if (units[j]->getID() == m_wingGuard[i] ||
+			    (units[best]->getID() != m_wingGuard[i] &&
+			     wingDist(*units[j]->getPosition(), goalPos) < wingDist(*units[best]->getPosition(), goalPos)))
+				best = j;
+		Object *unit = units[best];
+		units[best] = units[i];
+		units[i] = unit;
+		const Bool fresh = m_wingGuard[i] != unit->getID();
+		m_wingGuard[i] = unit->getID();
+		auto ai = unit->getAI();
+		if (threat && ai->getCurrentVictim() != threat &&
+		    unit->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, threat, CMD_FROM_AI) >=
+		        ATTACKRESULT_POSSIBLE_AFTER_MOVING)
+			ai->aiAttackObject(threat, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+		else if (!threat && !ai->isAttacking() &&
+		         (fresh || ai->isIdle() ||
+		          (now % (6 * LOGICFRAMES_PER_SECOND) == 0 && wingDist(*unit->getPosition(), goalPos) > sqr(390.0f))))
+			ai->aiGuardPosition(&goalPos, GUARDMODE_NORMAL, CMD_FROM_AI);
+	}
+	for (Int i = need; i < 4; ++i)
+		m_wingGuard[i] = INVALID_ID;
+	m_strategy = threat ? "Covering Air Force" : "Holding oils";
+}
+
+void AIPlayer::wingSorties()
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const UnsignedInt second = LOGICFRAMES_PER_SECOND;
+	const Bool pulse = now % second == 0;
+	if (m_wingPartner != INVALID_ID && now >= m_wingLaunch)
+	{
+		Object *partner = TheGameLogic->findObjectByID(m_wingPartner);
+		Object *target = TheGameLogic->findObjectByID(m_wingTarget);
+		if (wingFinished(partner) && partner->getControllingPlayer() == m_player && partner->getAI() && target &&
+		    !target->isEffectivelyDead() && m_player->getRelationship(target->getTeam()) == ENEMIES &&
+		    maverickKnowsAbout(target, m_player->getPlayerIndex()) &&
+		    !TheGameLogic->isNoRushProtected(target, m_player))
+			partner->getAI()->aiAttackObject(target, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+		m_wingPartner = INVALID_ID;
+	}
+	// The aircraft all target the same entrance. The follow-up must hit
+	// the structure itself, never the ground or individual passengers.
+	if (m_wingTunnel != INVALID_ID && now >= m_wingImpact)
+	{
+		Object *entrance = TheGameLogic->findObjectByID(m_wingTunnel);
+		Object *lead = TheGameLogic->findObjectByID(m_wingBomber);
+		const Bool valid = entrance && !entrance->isEffectivelyDead() && wingFinished(lead) &&
+			lead->getControllingPlayer() == m_player && m_player->getRelationship(entrance->getTeam()) == ENEMIES &&
+			maverickKnowsAbout(entrance, m_player->getPlayerIndex()) && !TheGameLogic->isNoRushProtected(entrance, m_player);
+		for (Int i = 0; i < 2; ++i)
+		{
+			Object *jet = TheGameLogic->findObjectByID(m_wingGuard[i]);
+			m_wingGuard[i] = INVALID_ID;
+			if (!valid || !wingFinished(jet) || !jet->getAI() || jet->getControllingPlayer() != m_player ||
+				!jet->getCurrentWeapon() || jet->getCurrentWeapon()->getRemainingAmmo() == 0 ||
+				jet->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, entrance, CMD_FROM_AI) < ATTACKRESULT_POSSIBLE_AFTER_MOVING)
+				continue;
+			jet->getAI()->aiAttackObject(entrance, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+			m_strategy = "Tunnel follow-up";
+		}
+		m_wingTunnel = INVALID_ID;
+		m_wingNext = now + second;
+	}
+	if (!pulse)
+		return;
+	const auto stealthType = TheThingFactory->findTemplate("AirF_AmericaJetStealthFighter");
+	const auto raptorType = TheThingFactory->findTemplate("AirF_AmericaJetRaptor");
+	Int queued = 0, queuedStealth = 0;
+	const Bool saving = TheGameLogic->isNoRushEconomyPhase() && !preparingArmy();
+	Object *flight[32], *bomber = nullptr, *aa[64];
+	Int ready = 0, fighters = 0, stealth = 0, fields = 0, guns = 0, orphaned = 0;
+	Bool gla = FALSE;
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+	{
+		if (o->isEffectivelyDead() || o->isContained() || o->isKindOf(KINDOF_PROJECTILE))
+			continue;
+		if (o->getControllingPlayer() != m_player)
+		{
+			if (m_player->getRelationship(o->getTeam()) == ENEMIES && maverickKnowsAbout(o, m_player->getPlayerIndex()))
+			{
+				gla |= o->getControllingPlayer()->getSide().startsWith("GLA");
+				if (guns < 64 && !o->isKindOf(KINDOF_AIRCRAFT) && o->isKindOf(KINDOF_CAN_ATTACK) &&
+				    maverickTemplateCanAttackAir(o->getTemplate()))
+					aa[guns++] = o;
+			}
+			continue;
+		}
+		if (o->isKindOf(KINDOF_FS_AIRFIELD) && wingFinished(o))
+		{
+			++fields;
+			auto production = o->getProductionUpdateInterface();
+			if (production && stealthType && raptorType)
+			{
+				queuedStealth += production->countUnitTypeInQueue(stealthType);
+				queued += production->countUnitTypeInQueue(raptorType);
+			}
+		}
+		if (!o->isKindOf(KINDOF_AIRCRAFT) || !o->getAI())
+			continue;
+		const auto name = o->getTemplate()->getName();
+		const Bool stealthJet = strstr(name.str(), "JetStealthFighter") != nullptr;
+		if (!stealthJet && !strstr(name.str(), "JetRaptor"))
+			continue;
+		if (stealthJet)
+			++stealth;
+		else
+			++fighters;
+		auto ai = o->getAI();
+		const Weapon *weapon = o->getCurrentWeapon();
+		const Bool armed = weapon && weapon->getRemainingAmmo() > 0;
+		Object *home = TheGameLogic->findObjectByID(o->getProducerID());
+		if (!wingFinished(home))
+		{
+			++orphaned;
+			if (!pulse || !o->isAirborneTarget())
+				continue;
+			// Empty jets use the engine's automatic diversion and low-fuel rules.
+			// For armed jets, an Enter command reserves a slot before changing base.
+			if (!armed)
+				continue;
+			for (Object *field = TheGameLogic->getFirstObject(); field; field = field->getNextObject())
+			{
+				if (!field->isKindOf(KINDOF_FS_AIRFIELD) || !wingFinished(field) ||
+				    (field->getControllingPlayer() != m_player &&
+				     m_player->getRelationship(field->getTeam()) != ALLIES))
+					continue;
+				ai->aiEnter(field, CMD_FROM_AI);
+				if (o->getProducerID() == field->getID())
+					break;
+			}
+			if (!wingFinished(TheGameLogic->findObjectByID(o->getProducerID())))
+			{
+				Coord3D safe = m_wingPocket;
+				safe.x += ((now / (3 * second)) % 2 ? 210.0f : -210.0f);
+				ai->aiMoveToPosition(&safe, CMD_FROM_AI);
+			}
+			continue;
+		}
+		if (m_wingTunnel != INVALID_ID &&
+		    (o->getID() == m_wingBomber || o->getID() == m_wingGuard[0] || o->getID() == m_wingGuard[1]))
+			continue;
+		if (!armed || ai->isAttacking() || ai->getCurrentVictim() || o->getID() == m_wingPartner)
+			continue;
+		auto body = o->getBodyModule();
+		if (body && body->getHealth() < body->getMaxHealth() * (isRushAI() ? 0.37f : 0.58f))
+		{
+			if (pulse && o->isAirborneTarget())
+				ai->aiEnter(home, CMD_FROM_AI);
+			continue;
+		}
+		if (stealthJet)
+		{
+			if (!bomber || o->isAirborneTarget())
+				bomber = o;
+		}
+		else if (ready < 32)
+			flight[ready++] = o;
+	}
+	if (pulse)
+	{
+		const UnsignedInt cash = m_player->getMoney()->countMoney();
+		const Int goal = max((fighters + stealth + 3) / 4, saving ? 3 : (cash >= 18000 ? 6 : (cash > 6500 ? 5 : 4)));
+		if (orphaned || (fields < goal && cash >= 1300 && (fields < 2 || fighters >= fields * 2 || cash >= 4500)))
+			queueRushStructure(KINDOF_FS_AIRFIELD, goal);
+		if (now % (5 * second) == 0 && !orphaned)
+			wingSupply();
+		gla = gla || rushHasKnownOpponent("GLA") || rushHasKnownOpponent("GLAStealthGeneral") ||
+		      rushHasKnownOpponent("GLAToxinGeneral") || rushHasKnownOpponent("GLADemolitionGeneral");
+		const auto bunker = TheUpgradeCenter->findUpgrade("Upgrade_AmericaBunkerBusters");
+		if (gla && fighters >= 4 && bunker && !m_player->hasUpgradeComplete(bunker) &&
+		    !m_player->hasUpgradeInProduction(bunker) && cash >= 2000)
+			buildUpgrade("Upgrade_AmericaBunkerBusters");
+		const Int limit = saving ? (isRushAI() ? 8 : 6) : fields * 4;
+		if (!orphaned && fighters + stealth + queued + queuedStealth < min(fields * 4, limit) &&
+		    cash > (saving ? 2450u : 1000u))
+		{
+			const Bool wantStealth = gla && fighters >= 4 && stealth + queuedStealth < (fighters >= 11 ? 2 : 1);
+			if (!wantStealth || !queueRushUnit("JetStealthFighter"))
+				queueRushUnit("JetRaptor");
+		}
+	}
+	if (!ready)
+		return;
+	// Assemble over the pocket, keeping flight distances close for paired volleys.
+	if (pulse)
+	{
+		for (Int i = 0; i <= ready; ++i)
+		{
+			Object *jet = i == ready ? bomber : flight[i];
+			if (!jet || (!jet->getAI()->isIdle() && wingDist(*jet->getPosition(), m_wingPocket) < sqr(500.0f)))
+				continue;
+			Coord3D patrol = m_wingPocket;
+			patrol.x += ((now / (3 * second)) % 2 ? 110.0f : -110.0f);
+			patrol.y += Real((i % 4) * 28 - 42);
+			jet->getAI()->aiMoveToPosition(&patrol, CMD_FROM_AI);
+		}
+	}
+	if (now < m_wingNext || m_wingTunnel != INVALID_ID || m_wingPartner != INVALID_ID)
+		return;
+	// Count friendly fire missions once per sweep, including missiles that
+	// are still travelling after their launch aircraft has turned home.
+	ObjectID missions[128];
+	Int missionCount = 0;
+	for (Object *ally = TheGameLogic->getFirstObject(); ally && missionCount < 128; ally = ally->getNextObject())
+	{
+		if (ally->getControllingPlayer() != m_player && m_player->getRelationship(ally->getTeam()) != ALLIES)
+			continue;
+		auto projectile = ally->getProjectileUpdateInterface();
+		if (projectile)
+		{
+			const ObjectID victim = projectile->projectileTargetID();
+			if (victim == INVALID_ID)
+				continue;
+			Object *launcher = TheGameLogic->findObjectByID(projectile->projectileGetLauncherID());
+			if (!launcher || !launcher->isKindOf(KINDOF_AIRCRAFT) ||
+			    (launcher->getAI() && launcher->getAI()->getCurrentVictim() &&
+			     launcher->getAI()->getCurrentVictim()->getID() == victim))
+				continue;
+			missions[missionCount++] = victim;
+		}
+		else if (ally->isKindOf(KINDOF_AIRCRAFT) && ally->getAI() && ally->getAI()->getCurrentVictim())
+			missions[missionCount++] = ally->getAI()->getCurrentVictim()->getID();
+	}
+
+	Object *best = nullptr;
+	Real bestScore = 0;
+	Int required = 0;
+	Bool bust = FALSE;
+	const auto upgrade = TheUpgradeCenter->findUpgrade("Upgrade_AmericaBunkerBusters");
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+	{
+		if (o->isEffectivelyDead() || o->isContained() || o->isKindOf(KINDOF_PROJECTILE) ||
+		    m_player->getRelationship(o->getTeam()) != ENEMIES || !maverickKnowsAbout(o, m_player->getPlayerIndex()) ||
+		    TheGameLogic->isNoRushProtected(o, m_player))
+			continue;
+		const Coord3D &pos = *o->getPosition();
+		if (o->isKindOf(KINDOF_DRONE))
+			continue;
+		const Bool aircraft = o->isAirborneTarget() && o->isKindOf(KINDOF_AIRCRAFT);
+		const Bool light = o->isKindOf(KINDOF_HARVESTER) || o->isKindOf(KINDOF_DOZER);
+		const Bool tunnel =
+		    o->isKindOf(KINDOF_STRUCTURE) && maverickTemplateHasModule(o->getTemplate(), "TunnelContain");
+		const Bool antiAir = wingAA(o);
+		if (!aircraft && !light && !antiAir && !tunnel && !o->isKindOf(KINDOF_VEHICLE) &&
+		    !o->isKindOf(KINDOF_FS_AIRFIELD))
+			continue;
+		const Bool combo = tunnel && bomber && upgrade && m_player->hasUpgradeComplete(upgrade);
+		if (tunnel && !combo)
+			continue;
+		const Bool urgent = wingDist(pos, m_wingPocket) < sqr(840.0f);
+		const Bool oil =
+		    wingDist(pos, Coord3D{3020, 340, 0}) < sqr(680.0f) || wingDist(pos, Coord3D{300, 3160, 0}) < sqr(680.0f);
+		if (TheGameLogic->isNoRushActive() && !urgent && !oil && !aircraft)
+			continue;
+		Int need = (light || aircraft) ? 1 : (o->isKindOf(KINDOF_FS_AIRFIELD) ? 4 : 2);
+		auto body = o->getBodyModule();
+		if (!combo && body && body->getHealth() < 0.45f * body->getMaxHealth())
+			need = 1;
+		if (antiAir && o->getVeterancyLevel() >= LEVEL_ELITE && need > 1)
+			++need;
+		Int inbound = 0;
+		for (Int i = 0; i < missionCount; ++i)
+			if (missions[i] == o->getID())
+				++inbound;
+		if (inbound && combo)
+			continue;
+		need -= inbound;
+		if (need < 1 || need > ready)
+			continue;
+		Int danger = 0;
+		const Real length = max(1.0f, wingDist(pos, m_wingPocket));
+		for (Int i = 0; i < guns; ++i)
+		{
+			if (aa[i] == o)
+				continue;
+			const Coord3D &gun = *aa[i]->getPosition();
+			const Real t = max(0.0f, min(1.0f, ((gun.x - m_wingPocket.x) * (pos.x - m_wingPocket.x) +
+			                                    (gun.y - m_wingPocket.y) * (pos.y - m_wingPocket.y)) /
+			                                       length));
+			Coord3D approach = m_wingPocket;
+			approach.x += t * (pos.x - m_wingPocket.x);
+			approach.y += t * (pos.y - m_wingPocket.y);
+			if (wingDist(approach, gun) < sqr(255.0f))
+				++danger;
+		}
+		if (!urgent && danger > (isRushAI() ? 2 : 1))
+			continue;
+		const Real score = (urgent ? 140 : 0) + (oil ? 50 : 0) +
+		                   (combo      ? 105
+		                    : aircraft ? 95
+		                    : antiAir  ? 80
+		                    : light    ? 55
+		                               : 35) -
+		                   danger * 24 - WWMath::Sqrt(length) * 0.009f;
+		if (score <= bestScore || flight[0]->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, o, CMD_FROM_AI) <
+		                              ATTACKRESULT_POSSIBLE_AFTER_MOVING)
+			continue;
+		best = o;
+		bestScore = score;
+		required = need;
+		bust = combo;
+	}
+	if (!best)
+		return;
+	if (bust)
+	{
+		if (bomber->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, best, CMD_FROM_AI) <
+		    ATTACKRESULT_POSSIBLE_AFTER_MOVING)
+			return;
+		bomber->getAI()->aiAttackObject(best, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+		m_wingTunnel = best->getID();
+		m_wingBomber = bomber->getID();
+		// Bunker Busters eject the garrison roughly two seconds after
+		// contact. Pair nearby jets so their salvos overlap that window.
+		m_wingImpact = now + 2 * second;
+		for (Int i = 0; i < 2; ++i)
+		{
+			Int pick = i;
+			for (Int j = i + 1; j < ready; ++j)
+			{
+				if (wingDist(*flight[j]->getPosition(), *bomber->getPosition()) <
+				    wingDist(*flight[pick]->getPosition(), *bomber->getPosition()))
+					pick = j;
+			}
+			Object *escort = flight[pick];
+			flight[pick] = flight[i];
+			flight[i] = escort;
+			m_wingGuard[i] = escort->getID();
+		}
+		// When the pair starts well ahead of or behind the leader, allow
+		// one second of travel correction at normal speed (175 units/s).
+		const Coord3D &exitPos = *best->getPosition();
+		const Real gap = WWMath::Sqrtf(wingDist(*bomber->getPosition(),exitPos)) -
+			0.5f * (WWMath::Sqrtf(wingDist(*flight[0]->getPosition(),exitPos)) +
+			WWMath::Sqrtf(wingDist(*flight[1]->getPosition(),exitPos)));
+		if (WWMath::Fabs(gap) > 175.0f)
+			m_wingImpact = now + (gap > 0 ? 3 : 1) * second;
+		m_strategy = "Bunker Busters";
+		return;
+	}
+	for (Int i = 0; i < required; ++i)
+	{
+		Int pick = i;
+		for (Int j = i + 1; j < ready; ++j)
+			if (wingDist(*flight[j]->getPosition(), *best->getPosition()) <
+			    wingDist(*flight[pick]->getPosition(), *best->getPosition()))
+				pick = j;
+		Object *jet = flight[pick];
+		flight[pick] = flight[i];
+		flight[i] = jet;
+		if (i == 1 && required == 2 && jet->isAirborneTarget() && flight[0]->isAirborneTarget())
+		{
+			const Real delta = WWMath::Sqrtf(wingDist(*jet->getPosition(), *best->getPosition())) -
+			                   WWMath::Sqrtf(wingDist(*flight[0]->getPosition(), *best->getPosition()));
+			if (delta > 35.0f)
+			{
+				m_wingPartner = flight[0]->getID();
+				m_wingTarget = best->getID();
+				m_wingLaunch = now + UnsignedInt(second * min(1.6f, delta / 175.0f));
+			}
+		}
+		if (i == 0 && required == 2)
+			continue;
+		jet->getAI()->aiAttackObject(best, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+	}
+	if (required == 2 && m_wingPartner == INVALID_ID)
+		flight[0]->getAI()->aiAttackObject(best, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+	m_wingNext = now + (isRushAI() ? second : 2 * second);
+	m_strategy = "Raptor strike";
+}
+
+void AIPlayer::updateWing()
+{
+	if (!TheGameLogic->usesWingStrategy() || !isMaverickAI() || !m_baseCenterSet)
+		return;
+	const auto now = TheGameLogic->getFrame();
+	if (!now || now % (LOGICFRAMES_PER_SECOND / 5) != 0)
+		return;
+	if (!m_wingRole)
+		assignWing();
+	if (m_wingRole == WingPocket)
+		wingSorties();
+	if (m_wingRole == WingFlank && now % (2 * LOGICFRAMES_PER_SECOND) == 0)
+		wingFlank();
+}
+
 static void rushUseRaptor(Object *raptor, const Player *player)
 {
 	AIUpdateInterface *ai = raptor->getAI();
@@ -7238,7 +7827,9 @@ void AIPlayer::doTactics()
 					continue;
 				if (isRadarVan(unit->getTemplate()))
 					continue;
-				if (isRushAI() && unit->isKindOf(KINDOF_AIRCRAFT))
+				if (m_wingRole==WingFlank && (unit->getID()==m_wingGuard[0] || unit->getID()==m_wingGuard[1] ||
+					unit->getID()==m_wingGuard[2] || unit->getID()==m_wingGuard[3])) continue;
+				if (m_wingRole!=WingPocket && isRushAI() && unit->isKindOf(KINDOF_AIRCRAFT))
 				{
 					const AsciiString name = unit->getTemplate()->getName();
 					if (strstr(name.str(), "VehicleHelix"))
@@ -7879,6 +8470,8 @@ void AIPlayer::doTactics()
 				AIUpdateInterface *aAI = ally->getAI();
 				if (!aAI)
 					continue;
+				if (m_wingRole==WingFlank && (ally->getID()==m_wingGuard[0] || ally->getID()==m_wingGuard[1] ||
+					ally->getID()==m_wingGuard[2] || ally->getID()==m_wingGuard[3])) continue;
 				const Coord3D *goal = aAI->isMoving() ? aAI->getGoalPosition() : nullptr;
 				const Bool joining = plan.launch && plan.target && goal &&
 					sqr(goal->x - plan.rally.x) + sqr(goal->y - plan.rally.y) < sqr(120.0f);
@@ -8235,10 +8828,11 @@ void AIPlayer::doCapture()
 
 	if( --m_captureTimer > 0 )
 		return;
-	m_captureTimer = 5 * LOGICFRAMES_PER_SECOND;
+	m_captureTimer = (m_wingRole==WingFlank ? 2 : 5) * LOGICFRAMES_PER_SECOND;
 
 	Object *capturer = TheGameLogic->findObjectByID( m_capturerID );
-	if( capturer && (capturer->isEffectivelyDead() || capturer->getControllingPlayer() != m_player) )
+	if( capturer && (capturer->isEffectivelyDead() || capturer->getControllingPlayer() != m_player ||
+		(m_wingRole==WingFlank && capturer->isContained())) )
 		capturer = nullptr;
 	if( capturer == nullptr )
 	{
@@ -8250,6 +8844,7 @@ void AIPlayer::doCapture()
 			{
 				Object *obj = iter.cur();
 				if( obj && !obj->isEffectivelyDead() && obj->getAI() &&
+					(m_wingRole!=WingFlank || !obj->isContained()) &&
 					obj->findSpecialPowerModuleInterface( SPECIAL_INFANTRY_CAPTURE_BUILDING ) != nullptr )
 				{
 					capturer = obj;
@@ -8272,7 +8867,10 @@ void AIPlayer::doCapture()
 			continue;
 		if( !maverickKnowsAbout( obj, me ) )
 			continue;
-		const Real d = sqr( obj->getPosition()->x - m_baseCenter.x ) + sqr( obj->getPosition()->y - m_baseCenter.y );
+		const Bool laneOil=m_wingRole==WingFlank && wingDist(*obj->getPosition(),m_wingOil)<sqr(480.0f);
+		const Real d = m_wingRole==WingFlank ?
+			wingDist(*obj->getPosition(),capturer ? *capturer->getPosition() : m_baseCenter) + (laneOil ? 0 : sqr(5000.0f)) :
+			sqr( obj->getPosition()->x - m_baseCenter.x ) + sqr( obj->getPosition()->y - m_baseCenter.y );
 		if( target == nullptr || d < bestDistSqr )
 		{
 			target = obj;
@@ -8300,7 +8898,8 @@ void AIPlayer::doCapture()
 	}
 
 	AIUpdateInterface *ai = capturer->getAI();
-	if( ai == nullptr || !ai->isIdle() || capturer->testStatus( OBJECT_STATUS_IS_USING_ABILITY ) )
+	if( ai == nullptr || (!ai->isIdle() && (m_wingRole!=WingFlank || ai->isMoving())) ||
+		capturer->testStatus( OBJECT_STATUS_IS_USING_ABILITY ) )
 		return;
 
 	static const AsciiString captureUpgradeName( "Upgrade_InfantryCaptureBuilding" );
