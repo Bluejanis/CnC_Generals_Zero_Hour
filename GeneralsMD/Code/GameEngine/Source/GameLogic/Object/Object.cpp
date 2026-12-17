@@ -39,6 +39,7 @@
 #include "Common/GameUtility.h"
 #include "Common/ModuleFactory.h"
 #include "Common/Player.h"
+#include "GameLogic/AIPlayer.h"
 #include "Common/PlayerList.h"
 #include "Common/Radar.h"
 #include "Common/SpecialPower.h"
@@ -1507,6 +1508,16 @@ Bool Object::getAmmoPipShowingInfo(Int& numTotal, Int& numFull) const
 	where we already know that isAbleToAttack() == true. so you should always
 	call isAbleToAttack prior to calling this! (srj)
 */
+// Keep autonomous ground fire and guard orders from destroying capture objectives.
+static Bool reserveDerrickForCapture(const Object *source, const Object *target)
+{
+	if (!TheGameLogic->usesWingSupport() || !target || !target->isKindOf(KINDOF_TECH_BUILDING) ||
+	    target->getTemplate()->getName() != "TechOilDerrick" || !source->getControllingPlayer())
+		return FALSE;
+	const auto ai = source->getControllingPlayer()->getComputerController();
+	return ai && ai->isMaverickAI() && !(ai->isWingPocket() && source->isKindOf(KINDOF_AIRCRAFT));
+}
+
 CanAttackResult Object::getAbleToAttackSpecificObject( AbleToAttackType t, const Object* target, CommandSourceType commandSource, WeaponSlotType specificSlot ) const
 {
 	// NO! BAD! WRONG!
@@ -1514,7 +1525,7 @@ CanAttackResult Object::getAbleToAttackSpecificObject( AbleToAttackType t, const
 	//if (!isAbleToAttack())
 	//	return FALSE;
 
-	if (TheGameLogic->isNoRushProtected(target, getControllingPlayer()))
+	if (reserveDerrickForCapture(this, target) || TheGameLogic->isNoRushProtected(target, getControllingPlayer()))
 		return ATTACKRESULT_NOT_POSSIBLE;
 
 	// Otherwise leave it up to our weapons.
@@ -1525,7 +1536,7 @@ CanAttackResult Object::getAbleToAttackSpecificObject( AbleToAttackType t, const
 //Used for base defenses and otherwise stationary units to see if you can attack a position potentially out of range.
 CanAttackResult Object::getAbleToUseWeaponAgainstTarget( AbleToAttackType attackType, const Object *victim, const Coord3D *pos, CommandSourceType commandSource, WeaponSlotType specificSlot ) const
 {
-	if (TheGameLogic->isNoRushProtected(victim, getControllingPlayer()))
+	if (reserveDerrickForCapture(this, victim) || TheGameLogic->isNoRushProtected(victim, getControllingPlayer()))
 		return ATTACKRESULT_NOT_POSSIBLE;
 	return m_weaponSet.getAbleToUseWeaponAgainstTarget( attackType, this, victim, pos, commandSource, specificSlot );
 }

@@ -16,6 +16,8 @@
 #include "GameClient/GameText.h"
 #include "GameNetwork/GameSpyOverlay.h"
 #include "Common/RandomValue.h"
+#include "Common/PlayerTemplate.h"
+#include "Common/MultiplayerSettings.h"
 #include "GameNetwork/NetworkInterface.h"
 #include "Common/GlobalData.h"
 #include "GameClient/View.h"
@@ -226,15 +228,17 @@ void NGMPGame::UpdateSlotsFromCurrentLobby()
 			}
 
 			UnicodeString uName = NGMP::UTF8ToUnicode(pLobbyMember.display_name);
-			// Lobby refreshes can report None even after the host assigned a Rush team.
-			const Bool keepRushTeam = slot->getState() == SLOT_RUSH_AI && pLobbyMember.m_SlotState == SLOT_RUSH_AI;
+			// The service can return stale defaults for custom AIs. GameSlot retains
+			// selections across AI changes. Peers receive the host's complete revision below.
+			const Bool keepSettings = bIsAI && slot->isAI() && (amIHost() || m_lobbyRulesRevision);
 			slot->setState((SlotState)pLobbyMember.m_SlotState, uName, pLobbyMember.m_SlotIndex);
-
-			slot->setColor(pLobbyMember.color);
-			if (!keepRushTeam)
+			if (!keepSettings)
+			{
+				slot->setColor(pLobbyMember.color);
 				slot->setTeamNumber(pLobbyMember.team);
-			slot->setStartPos(pLobbyMember.startpos);
-			slot->setPlayerTemplate(playerTemplate);
+				slot->setStartPos(pLobbyMember.startpos);
+				slot->setPlayerTemplate(playerTemplate);
+			}
 			slot->setIP(pLobbyMember.m_SlotIndex);
 
 			if (!bIsAI)
@@ -325,36 +329,53 @@ void NGMPGame::resetLobbyRules()
 	m_lobbyRulesRevision = 0;
 	m_advertisedNoRushMinutes = 0;
 	m_lastLobbyRulesMinutes = 0;
-	m_lastRushTeams = {};
+	m_lastAISettings = {};
 	m_nextLobbyRulesSend = {};
 	m_lobbyRulesAcknowledgements.clear();
 	setNoRushMinutes(0);
 }
 
-// Zero means a non-Rush slot, one means None, and two through five mean teams 1 through 4.
-NGMPGame::RushTeams NGMPGame::getRushTeams() const
+// State zero identifies non-AI slots. Add one to encode Random / None as zero.
+NGMPGame::AISettings NGMPGame::getAISettings() const
 {
-	RushTeams teams{};
-	for (Int i = 0; i < MAX_SLOTS; ++i)
-		if (m_Slots[i].getState() == SLOT_RUSH_AI)
-			teams[i] = static_cast<uint8_t>(m_Slots[i].getTeamNumber() + 2);
-	return teams;
-}
-
-Bool NGMPGame::applyRushTeams(const uint8_t *teams, Bool &changed)
-{
-	// Wait for the service to report the same slot types before confirming the host's update.
-	for (Int i = 0; i < MAX_SLOTS; ++i)
-		if ((teams[i] != 0) != (m_Slots[i].getState() == SLOT_RUSH_AI) || teams[i] > MAX_SLOTS / 2 + 1)
-			return FALSE;
-
+	AISettings settings{};
 	for (Int i = 0; i < MAX_SLOTS; ++i)
 	{
-		if (teams[i] && m_Slots[i].getTeamNumber() != teams[i] - 2)
-		{
-			m_Slots[i].setTeamNumber(teams[i] - 2);
-			changed = TRUE;
-		}
+		const auto &slot = m_Slots[i];
+		if (!slot.isAI())
+			continue;
+		auto p = settings.data() + i * aiStride;
+		p[0] = static_cast<uint8_t>(slot.getState());
+		p[1] = slot.getTeamNumber() + 1;
+		p[2] = slot.getColor() + 1;
+		p[3] = slot.getPlayerTemplate() + 1;
+		p[4] = slot.getStartPos() + 1;
+	}
+	return settings;
+}
+
+Bool NGMPGame::applyAISettings(const uint8_t *settings, Bool &changed)
+{
+	// Wait for the service roster to agree before applying any part of a revision.
+	const auto current = getAISettings();
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		const auto p = settings + i * aiStride;
+		if (p[0] != current[i * aiStride] || p[1] > MAX_SLOTS / 2 || p[2] > TheMultiplayerSettings->getNumColors() ||
+		    p[3] > ThePlayerTemplateStore->getPlayerTemplateCount() || p[4] > MAX_SLOTS)
+			return FALSE;
+	}
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		const auto p = settings + i * aiStride;
+		if (!p[0] || !std::memcmp(p, current.data() + i * aiStride, aiStride))
+			continue;
+		auto &slot = m_Slots[i];
+		slot.setTeamNumber(p[1] - 1);
+		slot.setColor(p[2] - 1);
+		slot.setPlayerTemplate(p[3] - 1);
+		slot.setStartPos(p[4] - 1);
+		changed = TRUE;
 	}
 	return TRUE;
 }
@@ -368,7 +389,7 @@ Bool NGMPGame::hasLobbyRulesAgreement() const
 		hasPeer = hasPeer || (i != getLocalSlotNum() && m_Slots[i].isHuman());
 	if (!hasPeer)
 		return TRUE;
-	if (!m_lobbyRulesRevision || getLobbyNoRushMinutes() != m_lastLobbyRulesMinutes || getRushTeams() != m_lastRushTeams)
+	if (!m_lobbyRulesRevision || getLobbyNoRushMinutes() != m_lastLobbyRulesMinutes || getAISettings() != m_lastAISettings)
 		return FALSE;
 
 	NetworkMesh *mesh = NGMP_OnlineServicesManager::GetNetworkMesh();
@@ -401,10 +422,10 @@ Bool NGMPGame::updateLobbyMessages()
 
 	const Bool isHost = amIHost();
 	const Int minutes = getLobbyNoRushMinutes();
-	const RushTeams teams = getRushTeams();
-	if (isHost && (!m_lobbyRulesRevision || minutes != m_lastLobbyRulesMinutes || teams != m_lastRushTeams))
+	const AISettings teams = getAISettings();
+	if (isHost && (!m_lobbyRulesRevision || minutes != m_lastLobbyRulesMinutes || teams != m_lastAISettings))
 	{
-		m_lastRushTeams = teams;
+		m_lastAISettings = teams;
 		m_lastLobbyRulesMinutes = minutes;
 		++m_lobbyRulesRevision;
 		m_lobbyRulesAcknowledgements.clear();
@@ -415,11 +436,11 @@ Bool NGMPGame::updateLobbyMessages()
 	if (sendRules)
 		m_nextLobbyRulesSend = now + std::chrono::seconds(1);
 
-	// Wire format: one minute byte, four little-endian revision bytes, eight little-endian lobby ID bytes, then Rush teams, simulation profile and tick rate.
+	// Wire format: one minute byte, four little-endian revision bytes, eight little-endian lobby ID bytes, then AI selections, simulation profile and tick rate.
 	constexpr Int teamOffset = 13;
-	constexpr Int profileOffset = teamOffset + MAX_SLOTS;
+	constexpr Int profileOffset = teamOffset + MAX_SLOTS * aiStride;
 	uint8_t rules[profileOffset + 2] = { static_cast<uint8_t>(minutes) };
-	rules[profileOffset] = 166;
+	rules[profileOffset] = 167;
 	rules[profileOffset + 1] = LOGICFRAMES_PER_SECOND;
 	std::memcpy(rules + teamOffset, teams.data(), teams.size());
 	for (Int i = 0; i < 4; ++i)
@@ -467,7 +488,7 @@ Bool NGMPGame::updateLobbyMessages()
 					const Bool saved = MultiplayerSave::hasSelectedSave(*this);
 					if (revision && revision >= m_lobbyRulesRevision &&
 						(saved ? payload[0] == minutes : payload[0] == m_advertisedNoRushMinutes) &&
-						applyRushTeams(payload + teamOffset, rulesChanged))
+						applyAISettings(payload + teamOffset, rulesChanged))
 					{
 						// A save owns its timer. Returning to the map must restore the creation setting.
 						rulesChanged = rulesChanged || getNoRushMinutes() != m_advertisedNoRushMinutes;

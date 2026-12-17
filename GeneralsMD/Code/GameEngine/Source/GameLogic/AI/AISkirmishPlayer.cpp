@@ -1178,6 +1178,10 @@ static Bool isMaverickHopeless( Player *player )
 		Player *other = ThePlayerList->getNthPlayer(i);
 		if (other == player || !other->isPlayableSide() || other->isPlayerObserver())
 			continue;
+		// A weak flank can still screen its pocket or rebuild with allied help.
+		if (TheGameLogic->usesWingSupport() && player->getRelationship(other->getDefaultTeam()) == ALLIES &&
+		    !other->isPlayerDead() && !TheVictoryConditions->hasSinglePlayerBeenDefeated(other))
+			return FALSE;
 		if (player->getRelationship(other->getDefaultTeam()) != ENEMIES)
 			continue;
 		if (TheVictoryConditions->hasSinglePlayerBeenDefeated(other))

@@ -1640,12 +1640,13 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 
 	m_teamStrategy = TheGameInfo && (!TheRecorder || TheRecorder->usesTeamStrategy()) &&
 		!isInSinglePlayerGame() && !isChallengeCampaign;
-	m_wingStrategy = FALSE;
+	m_wingSupport = m_wingStrategy = FALSE;
 	if (m_teamStrategy && (!TheRecorder || TheRecorder->usesWingStrategy()))
 	{
 		AsciiString map = TheGameInfo->getMap();
 		map.toLower();
 		m_wingStrategy = map.endsWith("hostile dawn.map") || map.endsWith("hostile dawn");
+		m_wingSupport = m_wingStrategy && (!TheRecorder || TheRecorder->usesWingSupport());
 	}
 	populateRandomSideAndColor( TheGameInfo );
 	populateRandomStartPosition( TheGameInfo );
