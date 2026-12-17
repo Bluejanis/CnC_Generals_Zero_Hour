@@ -39,6 +39,7 @@
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/PlayerTemplate.h"
+#include "GameLogic/AIPlayer.h"
 #include "Common/Radar.h"									// For TheRadar
 #include "Common/SpecialPower.h"
 #include "Common/ThingFactory.h"
@@ -4242,6 +4243,10 @@ void ScriptActions::doSkirmishFireSpecialPowerAtMostCost( const AsciiString &pla
 	if (pPlayer==nullptr)
 		return;
 
+	// This generic skirmish action otherwise spends the pocket's scan on cooldown.
+	if (power->getSpecialPowerType() == SPECIAL_SPY_SATELLITE && pPlayer->getComputerController() &&
+		pPlayer->getComputerController()->reservesSatellite(TheGameLogic->getFrame()))
+		return;
 
 	for (it = pPlayer->getPlayerTeams()->begin(); it != pPlayer->getPlayerTeams()->end(); ++it)
 	{

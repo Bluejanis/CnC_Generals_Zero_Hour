@@ -5239,6 +5239,9 @@ void AIPlayer::doScouting()
 			continue;
 		for( Int p = 0; p < 3; ++p )
 		{
+			// Keep the satellite available for the Stealth Fighter's approach.
+			if (kReconPowers[p] == SPECIAL_SPY_SATELLITE && reservesSatellite(now))
+				continue;
 			SpecialPowerModuleInterface *mod = obj->findSpecialPowerModuleInterface( kReconPowers[p] );
 			if( mod == nullptr || !mod->isReady() )
 				continue;
@@ -7029,6 +7032,60 @@ void AIPlayer::wingSorties()
 			partner->getAI()->aiAttackObject(target, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
 		m_wingPartner = INVALID_ID;
 	}
+	// The scan lasts about 13 seconds. Start late enough to cover an
+	// incoming flight, or immediately if a recently observed entrance hides.
+	if (m_wingScanTarget != INVALID_ID && now < m_wingScanUntil)
+	{
+		Object *entrance = TheGameLogic->findObjectByID(m_wingScanTarget);
+		Object *lead = TheGameLogic->findObjectByID(m_wingBomber);
+		const Bool visible = entrance && maverickKnowsAbout(entrance, m_player->getPlayerIndex());
+		if (!visible || !wingFinished(lead) || wingDist(*lead->getPosition(), m_wingScanPos) < sqr(1700.0f))
+		{
+			for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+			{
+				if (obj->getControllingPlayer() != m_player || !wingFinished(obj))
+					continue;
+				auto scan = obj->findSpecialPowerModuleInterface(SPECIAL_SPY_SATELLITE);
+				if (!scan || !scan->isReady())
+					continue;
+				scan->doSpecialPowerAtLocation(&m_wingScanPos, 0.0f, CMD_FROM_AI);
+				m_wingScanUntil = now + 12 * second;
+				m_strategy = "Scanning tunnel";
+				break;
+			}
+		}
+	}
+	// The detector needs a moment to expand. Restore dropped orders only
+	// while the building is actually detected and the aircraft is inbound.
+	const Bool watching = m_wingScanTarget != INVALID_ID && now < m_wingScanUntil;
+	if (watching && now >= m_wingImpact && m_wingTunnel == INVALID_ID)
+	{
+		Object *entrance = TheGameLogic->findObjectByID(m_wingScanTarget);
+		if (entrance && !entrance->isEffectivelyDead() && m_player->getRelationship(entrance->getTeam()) == ENEMIES &&
+			maverickKnowsAbout(entrance, m_player->getPlayerIndex()) && !TheGameLogic->isNoRushProtected(entrance, m_player))
+		{
+			const ObjectID flightIDs[] = {m_wingBomber, m_wingGuard[0], m_wingGuard[1]};
+			for (ObjectID id : flightIDs)
+			{
+				Object *jet = TheGameLogic->findObjectByID(id);
+				if (!wingFinished(jet) || !jet->isAirborneTarget() || jet->getControllingPlayer() != m_player ||
+					!jet->getAI() || jet->getAI()->isAttacking() || !jet->getCurrentWeapon() ||
+					jet->getCurrentWeapon()->getRemainingAmmo() == 0 || wingDist(*jet->getPosition(),m_wingScanPos)<sqr(380.0f) ||
+					!wingFinished(TheGameLogic->findObjectByID(jet->getProducerID())) ||
+					jet->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET,entrance,CMD_FROM_AI)<ATTACKRESULT_POSSIBLE_AFTER_MOVING)
+					continue;
+				jet->getAI()->aiAttackObject(entrance,NO_MAX_SHOTS_LIMIT,CMD_FROM_AI);
+				if (id == m_wingBomber)
+				{
+					// After a scan reacquires the lead, stagger the escorts again.
+					// They may already be well into their approach.
+					m_wingTunnel = m_wingScanTarget;
+					m_wingImpact = now + (wingDist(*jet->getPosition(), m_wingScanPos) > sqr(1800.0f) ? 2u : 1u) * second;
+					break;
+				}
+			}
+		}
+	}
 	// The aircraft all target the same entrance. The follow-up must hit
 	// the structure itself, never the ground or individual passengers.
 	if (m_wingTunnel != INVALID_ID && now >= m_wingImpact)
@@ -7041,7 +7098,8 @@ void AIPlayer::wingSorties()
 		for (Int i = 0; i < 2; ++i)
 		{
 			Object *jet = TheGameLogic->findObjectByID(m_wingGuard[i]);
-			m_wingGuard[i] = INVALID_ID;
+			if (!watching)
+				m_wingGuard[i] = INVALID_ID;
 			if (!valid || !wingFinished(jet) || !jet->getAI() || jet->getControllingPlayer() != m_player ||
 				!jet->getCurrentWeapon() || jet->getCurrentWeapon()->getRemainingAmmo() == 0 ||
 				jet->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, entrance, CMD_FROM_AI) < ATTACKRESULT_POSSIBLE_AFTER_MOVING)
@@ -7070,6 +7128,8 @@ void AIPlayer::wingSorties()
 			if (m_player->getRelationship(o->getTeam()) == ENEMIES && maverickKnowsAbout(o, m_player->getPlayerIndex()))
 			{
 				gla |= o->getControllingPlayer()->getSide().startsWith("GLA");
+				if (o->getControllingPlayer()->getSide() == "GLAStealthGeneral")
+					m_wingReserveUntil = now + 75 * second;
 				if (guns < 64 && !o->isKindOf(KINDOF_AIRCRAFT) && o->isKindOf(KINDOF_CAN_ATTACK) &&
 				    maverickTemplateCanAttackAir(o->getTemplate()))
 					aa[guns++] = o;
@@ -7127,7 +7187,7 @@ void AIPlayer::wingSorties()
 			}
 			continue;
 		}
-		if (m_wingTunnel != INVALID_ID &&
+		if ((watching || m_wingTunnel != INVALID_ID) &&
 		    (o->getID() == m_wingBomber || o->getID() == m_wingGuard[0] || o->getID() == m_wingGuard[1]))
 			continue;
 		if (!armed || ai->isAttacking() || ai->getCurrentVictim() || o->getID() == m_wingPartner)
@@ -7236,7 +7296,7 @@ void AIPlayer::wingSorties()
 		    !o->isKindOf(KINDOF_FS_AIRFIELD))
 			continue;
 		const Bool combo = tunnel && bomber && upgrade && m_player->hasUpgradeComplete(upgrade);
-		if (tunnel && !combo)
+		if (tunnel && (watching || !combo))
 			continue;
 		const Bool urgent = wingDist(pos, m_wingPocket) < sqr(840.0f);
 		const Bool oil =
@@ -7301,6 +7361,13 @@ void AIPlayer::wingSorties()
 		bomber->getAI()->aiAttackObject(best, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
 		m_wingTunnel = best->getID();
 		m_wingBomber = bomber->getID();
+		if (best->getControllingPlayer()->getSide() == "GLAStealthGeneral" ||
+			best->testStatus(OBJECT_STATUS_STEALTHED))
+		{
+			m_wingScanPos = *best->getPosition();
+			m_wingScanTarget = best->getID();
+			m_wingScanUntil = now + 18 * second;
+		}
 		// Bunker Busters eject the garrison roughly two seconds after
 		// contact. Pair nearby jets so their salvos overlap that window.
 		m_wingImpact = now + 2 * second;
