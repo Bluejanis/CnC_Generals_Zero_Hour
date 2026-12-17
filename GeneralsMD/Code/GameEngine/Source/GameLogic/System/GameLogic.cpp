@@ -1251,21 +1251,28 @@ Bool GameLogic::isNoRushBase(Player *owner, const Coord3D &position) const
 		return FALSE;
 
 	AsciiString name;
+	ICoord3D point = { REAL_TO_INT(position.x), REAL_TO_INT(position.y), 0 };
 	name.format("InnerPerimeter%d", start + 1);
-	if (const PolygonTrigger *inner = TheTerrainLogic->getTriggerAreaByName(name))
-	{
-		ICoord3D point = { REAL_TO_INT(position.x), REAL_TO_INT(position.y), 0 };
-		return inner->pointInTrigger(point);
-	}
+	const PolygonTrigger *inner = TheTerrainLogic->getTriggerAreaByName(name);
+	if (inner && inner->pointInTrigger(point))
+		return TRUE;
 
-	// For maps without a marked base, leave at least half the space between starts open.
+	// The inner perimeter can be smaller than the starting build area, even on Defcon.
+	name.format("OuterPerimeter%d", start + 1);
+	const PolygonTrigger *outer = TheTerrainLogic->getTriggerAreaByName(name);
+	const Bool inOuter = outer && outer->pointInTrigger(point);
+
 	name.format("Player_%d_Start", start + 1);
 	const auto *waypoint = TheTerrainLogic->getWaypointByName(name);
 	if (!waypoint)
-		return FALSE;
+		return inOuter;
 
 	const Coord3D &home = *waypoint->getLocation();
-	Real radiusSquared = sqr(220.0f);
+	// Leave the approach between neighbors open for combat.
+	const Real distanceSquared = sqr(position.x - home.x) + sqr(position.y - home.y);
+	Real radiusSquared = sqr(inOuter ? 700.0f : 520.0f);
+	if (distanceSquared > radiusSquared)
+		return FALSE;
 	for (Int other = 0; other < MAX_SLOTS; ++other)
 	{
 		if (other == start)
@@ -1275,11 +1282,11 @@ Bool GameLogic::isNoRushBase(Player *owner, const Coord3D &position) const
 		if (!otherWaypoint)
 			continue;
 		const Coord3D &location = *otherWaypoint->getLocation();
-		const Real limit = (sqr(home.x - location.x) + sqr(home.y - location.y)) * (1.0f / 16.0f);
+		const Real limit = (sqr(home.x - location.x) + sqr(home.y - location.y)) * sqr(0.42f);
 		if (limit < radiusSquared)
 			radiusSquared = limit;
 	}
-	return sqr(position.x - home.x) + sqr(position.y - home.y) <= radiusSquared;
+	return distanceSquared <= radiusSquared;
 }
 
 void GameLogic::startNewGame( Bool loadingSaveGame )

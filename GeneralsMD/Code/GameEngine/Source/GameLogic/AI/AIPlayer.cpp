@@ -654,12 +654,36 @@ Object *AIPlayer::buildStructureWithDozer(const ThingTemplate *bldgPlan, BuildLi
 	}
 
 	TheTerrainVisual->removeAllBibs();	// isLocationLegalToBuild adds bib feedback, turn it off.  jba.
+	const Bool expansion = isSkirmishAI() && !TheGameLogic->isInSinglePlayerGame() &&
+		!isInOwnBase(&pos) && !TheGameLogic->isNoRushBase(m_player, pos);
 	if (!TheAI->pathfinder()->clientSafeQuickDoesPathExist(dozer->getAI()->getLocomotorSet(),
 		dozer->getPosition(), &pos)) {
+		if (expansion)
+		{
+			info->setObjectTimestamp(TheGameLogic->getFrame() + 1);
+			return nullptr;
+		}
 		AsciiString bldgName = bldgPlan->getName();
 		bldgName.concat(" - Dozer unable to reach building.  Teleporting.");
 		TheScriptEngine->AppendDebugMessage(bldgName, false);
 		dozer->setPosition(&pos);
+	}
+
+	if (expansion)
+	{
+		// Walk to the final placement before spending money or exposing a foundation.
+		const Coord3D &from = *dozer->getPosition();
+		if (sqr(from.x - pos.x) + sqr(from.y - pos.y) > sqr(110.0f))
+		{
+			AIUpdateInterface *ai = dozer->getAI();
+			const Coord3D *goal = ai->getGoalPosition();
+			if (!ai->isMoving() || !goal || sqr(goal->x - pos.x) + sqr(goal->y - pos.y) > sqr(30.0f))
+				ai->aiMoveToPosition(&pos, CMD_FROM_AI);
+			m_buildDelay = LOGICFRAMES_PER_SECOND / 2;
+			return nullptr;
+		}
+		if (!isLocationSafe(&pos, bldgPlan))
+			return nullptr;
 	}
 
 	Object *bldg = TheBuildAssistant->buildObjectNow( dozer,
@@ -3503,6 +3527,28 @@ void AIPlayer::doUpgradesAndSkills()
 
 }
 
+static Bool isRadarVan(const ThingTemplate *unit)
+{
+	return unit->isKindOf(KINDOF_VEHICLE) && strstr(unit->getName().str(), "RadarVan") != nullptr;
+}
+
+static void keepRadarVanAtBase(Object *unit, void *context)
+{
+	if (!unit || !isRadarVan(unit->getTemplate()) || unit->isEffectivelyDead() || unit->isContained())
+		return;
+	AIUpdateInterface *ai = unit->getAI();
+	if (!ai)
+		return;
+
+	Coord3D *home = static_cast<Coord3D *>(context);
+	const Coord3D *goal = ai->isMoving() ? ai->getGoalPosition() : nullptr;
+	const auto away = [home](const Coord3D *point) {
+		return sqr(point->x - home->x) + sqr(point->y - home->y) > sqr(350.0f);
+	};
+	if (goal ? away(goal) : away(unit->getPosition()))
+		ai->aiMoveToPosition(home, CMD_FROM_AI);
+}
+
 //----------------------------------------------------------------------------------------------------------
 /**
  * Perform computer-controlled player AI
@@ -3527,6 +3573,10 @@ void AIPlayer::update()
 	doUpgradesAndSkills(); // See if it's time to build an upgrade or buy a skill.
 
 	updateBridgeRepair(); // Handle any bridge repairs.
+
+	if (isSkirmishAI() && !TheGameLogic->isInSinglePlayerGame() && m_baseCenterSet &&
+		TheGameLogic->getFrame() % (LOGICFRAMES_PER_SECOND / 2) == 0 && m_player->getSide().startsWith("GLA"))
+		m_player->iterateObjects(keepRadarVanAtBase, &m_baseCenter);
 
 	if (isMaverickAI() || noRushMatch)
 	{
@@ -4747,7 +4797,7 @@ const ThingTemplate *AIPlayer::cheapestScoutTemplate()
 	{
 		if( !t->isKindOf( KINDOF_INFANTRY ) && !t->isKindOf( KINDOF_VEHICLE ) )
 			continue;
-		if( t->isKindOf( KINDOF_DOZER ) || t->isKindOf( KINDOF_HARVESTER ) )
+		if( t->isKindOf( KINDOF_DOZER ) || t->isKindOf( KINDOF_HARVESTER ) || isRadarVan(t) )
 			continue;
 		if( t->isKindOf( KINDOF_AIRCRAFT ) || t->isKindOf( KINDOF_IMMOBILE ) )
 			continue;
@@ -4818,7 +4868,7 @@ Object *AIPlayer::findScout()
 			continue;
 		if( obj->isKindOf( KINDOF_DOZER ) || obj->isKindOf( KINDOF_HARVESTER ) || obj->isKindOf( KINDOF_AIRCRAFT ) )
 			continue;
-		if( obj->getAI() == nullptr )
+		if( obj->getAI() == nullptr || isRadarVan(obj->getTemplate()) )
 			continue;
 
 		Bool alreadyScouting = FALSE;
@@ -5128,7 +5178,7 @@ void AIPlayer::doScouting()
 	for( Int slot = 0; slot < MAX_AI_SCOUTS; ++slot )
 	{
 		Object *scout = TheGameLogic->findObjectByID( m_scoutID[ slot ] );
-		if( scout && (scout->isEffectivelyDead() || scout->getControllingPlayer() != m_player) )
+		if( scout && (scout->isEffectivelyDead() || scout->getControllingPlayer() != m_player || isRadarVan(scout->getTemplate())) )
 			scout = nullptr;
 
 		if( scout == nullptr )
@@ -6867,6 +6917,8 @@ void AIPlayer::doTactics()
 				Object *unit = objIter.cur();
 				if( unit == nullptr || unit->isEffectivelyDead() || unit->isContained() )
 					continue;
+				if (isRadarVan(unit->getTemplate()))
+					continue;
 				if (isRushAI() && unit->isKindOf(KINDOF_AIRCRAFT))
 				{
 					const AsciiString name = unit->getTemplate()->getName();
@@ -6959,7 +7011,7 @@ void AIPlayer::doTactics()
 				const Real distHomeSqr = sqr( pos->x - m_baseCenter.x ) + sqr( pos->y - m_baseCenter.y );
 				const Bool isPureAASupport = maverickIsPureAASupport( unit );
 
-				// Keep non-combat detectors (e.g. Radar Van) escorting frontline blobs and keep pure AA/support escorted
+				// Other mobile detectors can escort combat groups.
 				if( isPureAASupport && distHomeSqr <= homeRadiusSqr && !unit->isKindOf( KINDOF_CAN_ATTACK ) &&
 					ai->isIdle() && detectorEscortsSent < 1 )
 				{
