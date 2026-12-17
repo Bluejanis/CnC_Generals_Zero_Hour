@@ -335,20 +335,20 @@ Should only be called when object enters the fogged state.*/
 // ------------------------------------------------------------------------------------------------
 void W3DGhostObject::snapShot(int playerIndex)
 {
-	DEBUG_ASSERTCRASH(TheGhostObjectManager->trackAllPlayers() || playerIndex == TheGhostObjectManager->getLocalPlayerIndex(),
-		("We are supposed to only snapshot things for the initial local player because local player can't change in non-debug game."));
+	const Bool localView = playerIndex == TheGhostObjectManager->getLocalPlayerIndex();
+	if (!localView && !TheGhostObjectManager->trackAllPlayers())
+		return;
 
 	Drawable *draw = m_parentObject->getDrawable();
 
 	if (draw->isDrawableEffectivelyHidden())
 		return;	//don't bother to snapshot things which nobody can see.
 
-	//After we remove the unfogged object, we also disable
-	//anything that should be hidden inside fog - shadow, particles, etc.
-	draw->setFullyObscuredByShroud(true);
-
-	// TheSuperHackers @bugfix Definitely keep this shrouded from here on until the shroud becomes clear again.
-	draw->setShroudClearFrame(InvalidShroudClearFrame);
+	if (localView)
+	{
+		draw->setFullyObscuredByShroud(true);
+		draw->setShroudClearFrame(InvalidShroudClearFrame);
+	}
 
 	W3DRenderObjectSnapshot *snap = m_parentSnapshots[playerIndex];
 	W3DRenderObjectSnapshot *prevSnap = nullptr;
@@ -494,7 +494,6 @@ void W3DGhostObject::restoreParentObject()
 // ------------------------------------------------------------------------------------------------
 void W3DGhostObject::freeAllSnapShots()
 {
-	// GeneralsX @bugfix Bluejanis 16/12/2026 The Maverick AI has snapshots even if only the local player is tracked.
 	for (Int playerIndex = 0; playerIndex < MAX_PLAYER_COUNT; playerIndex++)
 		freeSnapShot(playerIndex);
 }

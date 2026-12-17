@@ -827,7 +827,7 @@ void AIPlayer::processBaseBuilding()
 				{
 
 
-					if (TheGameLogic->isNoRushEconomyPhase() && bldgPlan->isKindOf(KINDOF_FS_BASE_DEFENSE))
+					if (deferBaseDefense(bldgPlan))
 						continue;
 
 #ifdef USE_DOZER
@@ -1048,16 +1048,30 @@ Bool AIPlayer::isSupplySourceSafe( Int minSupplies )
 //-------------------------------------------------------------------------------------------------
 /** Is this location safe for building this thing? */
 // GeneralsX @bugfix Codex 16/12/2026 Harmless effects such as spy satellite markers do not threaten construction.
+static Bool maverickTemplateHasModule(const ThingTemplate *tmpl, const char *moduleName);
+
 class PartitionFilterConstructionThreat : public PartitionFilter
 {
 public:
 	Bool allow(Object *obj) override
 	{
-		return obj->isKindOf(KINDOF_CAN_ATTACK) || obj->isKindOf(KINDOF_STRUCTURE) || obj->isKindOf(KINDOF_MINE);
+		return obj->isKindOf(KINDOF_CAN_ATTACK) || obj->isKindOf(KINDOF_STRUCTURE) ||
+			obj->isKindOf(KINDOF_MINE) || obj->isKindOf(KINDOF_CLEANUP_HAZARD);
 	}
 };
 
 //-------------------------------------------------------------------------------------------------
+Bool AIPlayer::deferBaseDefense(const ThingTemplate *plan) const
+{
+	if (!plan->isKindOf(KINDOF_FS_BASE_DEFENSE))
+		return FALSE;
+	if (TheGameLogic->isNoRushEconomyPhase())
+		return TRUE;
+	return isRushAI() && !TheGameLogic->getNoRushMinutes() &&
+		TheGameLogic->getFrame() < 180u * LOGICFRAMES_PER_SECOND &&
+		m_player->getSide().startsWith("GLA") && !maverickTemplateHasModule(plan, "TunnelContain");
+}
+
 Bool AIPlayer::isLocationSafe(const Coord3D *pos, const ThingTemplate *tthing )
 {
 	if (tthing == nullptr) return 0;
@@ -5287,7 +5301,9 @@ void AIPlayer::investInSecondaryIncome()
 		{
 			const ThingTemplate *planned = TheThingFactory->findTemplate(info->getTemplateName());
 			if (planned && isIncomeStructure(planned) && info->isPriorityBuild() &&
-				info->isBuildable() && info->getObjectID() == INVALID_ID)
+				info->isBuildable() && info->getObjectID() == INVALID_ID &&
+				isLocationSafe(info->getLocation(), planned) &&
+				(!planned->isKindOf(KINDOF_CASH_GENERATOR) || !isCloserToEnemy(info->getLocation())))
 				return;
 		}
 
@@ -5636,6 +5652,8 @@ void AIPlayer::doAdaptiveEconomy()
 				if( !t->isKindOf( KINDOF_STRUCTURE ) || !m_player->canBuild( t ) )
 					continue;
 				if( t->isKindOf( KINDOF_FS_SUPERWEAPON ) || t->isKindOf( KINDOF_COMMANDCENTER ) )
+					continue;
+				if (deferBaseDefense(t))
 					continue;
 				Int prio = 0;
 				if( maverickTemplateHasModule( t, "TunnelContain" ) )
@@ -6575,7 +6593,9 @@ static void rushUseHelix(Object *helix, Player *player, const Coord3D &home, con
 			const Real threat = rushWeaponRangeWithPassengers(enemy, WEAPON_ANTI_AIRBORNE_VEHICLE);
 			if (threat > 0.0f && distance <= sqr(threat + 55.0f))
 			{
-				if (!ai->isMoving() || ai->isAttacking())
+				const Coord3D *goal = ai->getGoalPosition();
+				if (!ai->isMoving() || ai->isAttacking() || !goal ||
+					sqr(goal->x - home.x) + sqr(goal->y - home.y) > sqr(15.0f))
 					ai->aiMoveToPosition(&home, CMD_FROM_AI);
 				return;
 			}

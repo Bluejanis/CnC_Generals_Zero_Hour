@@ -585,7 +585,15 @@ void UpdateSlotList( GameInfo *myGame, GameWindow *comboPlayer[],
 			}
 			else
 			{
-				GadgetComboBoxSetSelectedPos(comboPlayer[i], slot->getState(), TRUE);
+				const Int rows = comboPlayer[i] ? GadgetComboBoxGetLength(comboPlayer[i]) : 0;
+				for (Int row = 0; row < rows; ++row)
+				{
+					if ((intptr_t)GadgetComboBoxGetItemData(comboPlayer[i], row) == slot->getState())
+					{
+						GadgetComboBoxSetSelectedPos(comboPlayer[i], row, TRUE);
+						break;
+					}
+				}
         if( buttonAccept &&  buttonAccept[i] )
 				  buttonAccept[i]->winHide(TRUE);
 

@@ -217,6 +217,7 @@ public:
 	/// Without income, the next supply center comes before new units.
 	Bool isSavingForSupplyCenter();
 
+	Bool deferBaseDefense(const ThingTemplate *plan) const;
 	Bool isLocationSafe( const Coord3D *pos, const ThingTemplate *tthing);
 
 	/// Have the team guard a supply center.

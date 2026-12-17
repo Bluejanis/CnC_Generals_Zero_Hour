@@ -1039,7 +1039,8 @@ class PartitionFilterConstructionThreat : public PartitionFilter
 public:
 	Bool allow(Object *obj) override
 	{
-		return obj->isKindOf(KINDOF_CAN_ATTACK) || obj->isKindOf(KINDOF_STRUCTURE) || obj->isKindOf(KINDOF_MINE);
+		return obj->isKindOf(KINDOF_CAN_ATTACK) || obj->isKindOf(KINDOF_STRUCTURE) ||
+			obj->isKindOf(KINDOF_MINE) || obj->isKindOf(KINDOF_CLEANUP_HAZARD);
 	}
 };
 

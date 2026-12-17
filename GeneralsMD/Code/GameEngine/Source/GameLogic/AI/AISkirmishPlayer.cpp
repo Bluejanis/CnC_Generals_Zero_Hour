@@ -244,7 +244,7 @@ void AISkirmishPlayer::processBaseBuilding()
 			if (bldg) {
 				continue; // already built.
 			}
-			if (limitRushFactories && curPlan->isKindOf(KINDOF_FS_WARFACTORY))
+			if (deferBaseDefense(curPlan) || (limitRushFactories && curPlan->isKindOf(KINDOF_FS_WARFACTORY)))
 				continue;
 			// Make sure it is safe to build here.
 			if (!isLocationSafe(info->getLocation(), curPlan)) {
@@ -790,10 +790,9 @@ Bool AISkirmishPlayer::buildBaseDefenseAtEntrance(const ThingTemplate *defense)
 	*/
 void AISkirmishPlayer::buildAIBaseDefenseStructure(const AsciiString &thingName, Bool flank)
 {
-	if (TheGameLogic->isNoRushEconomyPhase())
-		return;
-
 	const ThingTemplate *tTemplate = TheThingFactory->findTemplate(thingName);
+	if (tTemplate && deferBaseDefense(tTemplate))
+		return;
 	if (tTemplate==nullptr) {
 		DEBUG_CRASH(("Couldn't find base defense structure '%s' for side %s", thingName.str(), m_player->getSide().str()));
 		return;
