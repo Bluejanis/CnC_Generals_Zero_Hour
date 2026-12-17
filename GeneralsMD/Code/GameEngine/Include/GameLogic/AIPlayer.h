@@ -221,6 +221,8 @@ public:
 	Bool isSavingForSupplyCenter();
 
 	Bool deferBaseDefense(const ThingTemplate *plan) const;
+	Bool hasRadarVanOrOrder(const ThingTemplate *unit) const;
+	Bool wingDefenseSite(const Coord3D &pos) const;
 	Bool isLocationSafe( const Coord3D *pos, const ThingTemplate *tthing);
 
 	/// Have the team guard a supply center.

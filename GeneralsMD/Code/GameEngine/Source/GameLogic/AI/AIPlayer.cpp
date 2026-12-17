@@ -50,6 +50,7 @@
 #include "GameNetwork/GameInfo.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/AIPlayer.h"
+#include "GameLogic/Module/SpecialAbilityUpdate.h"
 #include "GameLogic/TeamRecruitment.h"
 #include "GameLogic/SidesList.h"
 #include "GameLogic/AI.h"
@@ -698,6 +699,9 @@ Object *AIPlayer::buildStructureWithDozer(const ThingTemplate *bldgPlan, BuildLi
 	}
 
 	TheTerrainVisual->removeAllBibs();	// isLocationLegalToBuild adds bib feedback, turn it off.  jba.
+	if (bldgPlan->isKindOf(KINDOF_FS_BASE_DEFENSE) && !m_player->getSide().startsWith("GLA") &&
+	    !wingDefenseSite(pos))
+		return nullptr;
 	const Bool expansion = isSkirmishAI() && !TheGameLogic->isInSinglePlayerGame() &&
 		!isInOwnBase(&pos) && !TheGameLogic->isNoRushBase(m_player, pos);
 	if (!TheAI->pathfinder()->clientSafeQuickDoesPathExist(dozer->getAI()->getLocomotorSet(),
@@ -1185,6 +1189,24 @@ static Bool preparingArmy()
 {
 	return TheGameLogic->usesTeamStrategy() && TheGameLogic->isNoRushActive() &&
 		TheGameLogic->getFrame() + mobilizationFrames() >= TheGameLogic->getNoRushEndFrame();
+}
+
+// Restrict fixed emplacements to the central approach and the lane to the oil.
+Bool AIPlayer::wingDefenseSite(const Coord3D &pos) const
+{
+	if (!TheGameLogic->usesWingCoordination() || (m_wingRole != WingFlank && !isWingPocket()))
+		return TRUE;
+	const Real dx = pos.x - m_baseCenter.x, dy = pos.y - m_baseCenter.y;
+	const Real d2 = sqr(dx) + sqr(dy);
+	if (d2 < sqr(355.0f) || d2 > sqr(710.0f))
+		return FALSE;
+	auto faces = [&](Real x, Real y) {
+		x -= m_baseCenter.x;
+		y -= m_baseCenter.y;
+		const Real dot = dx*x + dy*y;
+		return dot > 0 && sqr(dot) > 0.76f * d2 * (sqr(x) + sqr(y));
+	};
+	return faces(1750.0f, 1750.0f) || (m_wingRole == WingFlank && faces(m_wingOil.x, m_wingOil.y));
 }
 
 Bool AIPlayer::deferBaseDefense(const ThingTemplate *plan) const
@@ -3287,6 +3309,8 @@ void AIPlayer::queueUnits()
 			while (order->isWaitingToBuild()) {
 
 				Object *unit = team->m_team->tryToRecruit(order->m_thing, &home, TheAI->getAiData()->m_maxRecruitDistance);
+				if (TheGameLogic->usesWingCoordination() && unit && unit->getID() == m_capturerID)
+					break;
 				if (unit)
 				{
 					order->m_numCompleted++;
@@ -3637,6 +3661,25 @@ void AIPlayer::doUpgradesAndSkills()
 static Bool isRadarVan(const ThingTemplate *unit)
 {
 	return unit->isKindOf(KINDOF_VEHICLE) && strstr(unit->getName().str(), "RadarVan") != nullptr;
+}
+
+// Include other Arms Dealers' queues so simultaneous team requests do not
+// produce several detectors before the first one appears.
+Bool AIPlayer::hasRadarVanOrOrder(const ThingTemplate *unit) const
+{
+	if (!TheGameLogic->usesWingCoordination() || !isMaverickAI() || !unit || !isRadarVan(unit))
+		return FALSE;
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+	{
+		if (o->getControllingPlayer() != m_player || o->isEffectivelyDead())
+			continue;
+		if (isRadarVan(o->getTemplate()))
+			return TRUE;
+		auto production = o->getProductionUpdateInterface();
+		if (production && production->countUnitTypeInQueue(unit))
+			return TRUE;
+	}
+	return FALSE;
 }
 
 static void keepRadarVanAtBase(Object *unit, void *context)
@@ -4884,6 +4927,8 @@ Object *AIPlayer::findMaverickUnitFactory( const ThingTemplate *thing )
 
 Bool AIPlayer::queueMaverickDefaultTeamUnit( const ThingTemplate *tmpl, Bool isScout )
 {
+	if (hasRadarVanOrOrder(tmpl))
+		return queueRushUnit("VehicleQuadCannon");
 	Object *factory = findMaverickUnitFactory( tmpl );
 	if( factory == nullptr )
 		return FALSE;
@@ -4990,6 +5035,8 @@ Object *AIPlayer::findScout()
 		if( obj->isKindOf( KINDOF_PROJECTILE ) || obj->isKindOf( KINDOF_IMMOBILE ) )
 			continue;
 		if( obj->isKindOf( KINDOF_DOZER ) || obj->isKindOf( KINDOF_HARVESTER ) || obj->isKindOf( KINDOF_AIRCRAFT ) )
+			continue;
+		if (TheGameLogic->usesWingCoordination() && obj->getID() == m_capturerID)
 			continue;
 		if( obj->getAI() == nullptr || isRadarVan(obj->getTemplate()) )
 			continue;
@@ -5304,6 +5351,8 @@ void AIPlayer::doScouting()
 	for( Int slot = 0; slot < MAX_AI_SCOUTS; ++slot )
 	{
 		Object *scout = TheGameLogic->findObjectByID( m_scoutID[ slot ] );
+		if (TheGameLogic->usesWingCoordination() && scout && scout->getID() == m_capturerID)
+			scout = nullptr;
 		if( scout && (scout->isEffectivelyDead() || scout->getControllingPlayer() != m_player || isRadarVan(scout->getTemplate())) )
 			scout = nullptr;
 
@@ -5908,6 +5957,8 @@ void AIPlayer::doAdaptiveEconomy()
 						Coord3D cand = *anchor;
 						cand.x += kDirs[d][0] * kRings[r];
 						cand.y += kDirs[d][1] * kRings[r];
+						if (!wingDefenseSite(cand))
+							continue;
 						cand.z = TheTerrainLogic->getGroundHeight( cand.x, cand.y );
 						if( m_influence.enemyAt( cand.x, cand.y ) > m_influence.friendAt( cand.x, cand.y ) )
 							continue;
@@ -7052,6 +7103,7 @@ static Bool wingOilBlocked(Player *player, Object *oil)
 
 void AIPlayer::wingSorties()
 {
+	const Bool coordinated = TheGameLogic->usesWingCoordination();
 	const Bool support = TheGameLogic->usesWingSupport();
 	const UnsignedInt now = TheGameLogic->getFrame();
 	const UnsignedInt second = LOGICFRAMES_PER_SECOND;
@@ -7231,6 +7283,10 @@ void AIPlayer::wingSorties()
 				ai->aiEnter(home, CMD_FROM_AI);
 			continue;
 		}
+		// Wait for launch to complete. Moving grounded aircraft can otherwise
+		// be reassigned before they report their first target.
+		if (coordinated && !o->isAirborneTarget() && !ai->isIdle())
+			continue;
 		if (!armed || ai->isAttacking() || ai->getCurrentVictim() || o->getID() == m_wingPartner)
 			continue;
 		auto body = o->getBodyModule();
@@ -7353,6 +7409,8 @@ void AIPlayer::wingSorties()
 			continue;
 		const Bool urgent = wingDist(pos, m_wingPocket) < sqr(840.0f);
 		// Do not chase passing jets and cargo flights across the map.
+		if (coordinated && aircraft && !urgent)
+			continue;
 		if (support && aircraft && (!o->isKindOf(KINDOF_CAN_ATTACK) ||
 		    (!urgent && !strstr(o->getTemplate()->getName().str(), "Helix") &&
 		     !strstr(o->getTemplate()->getName().str(), "Comanche"))))
@@ -7376,6 +7434,7 @@ void AIPlayer::wingSorties()
 		need -= inbound;
 		if (need < 1 || need > ready)
 			continue;
+		const Bool raid = coordinated && (production || o->isKindOf(KINDOF_FS_AIRFIELD));
 		Int danger = 0;
 		const Real length = max(1.0f, wingDist(pos, m_wingPocket));
 		for (Int i = 0; i < guns; ++i)
@@ -7389,9 +7448,13 @@ void AIPlayer::wingSorties()
 			Coord3D approach = m_wingPocket;
 			approach.x += t * (pos.x - m_wingPocket.x);
 			approach.y += t * (pos.y - m_wingPocket.y);
-			if (wingDist(approach, gun) < sqr(denyOil ? 410.0f : 255.0f))
+			if (wingDist(approach, gun) < sqr(raid ? 460.0f : (denyOil ? 410.0f : 255.0f)))
 				++danger;
 		}
+		// Commit a four-plane raid only with a reserve and a clear return path.
+		if (raid && (danger || guns == 64 || ready < 8 || assembled < 4 ||
+		             o->getShroudedStatus(m_player->getPlayerIndex()) > OBJECTSHROUD_PARTIAL_CLEAR))
+			continue;
 		if (production && (danger || ready < 6))
 			continue;
 		if (denyOil && (!oil || danger || assembled < 2 || guns == 64 || ready < 4 ||
@@ -7402,7 +7465,8 @@ void AIPlayer::wingSorties()
 		if (!urgent && danger > (suppress ? 4 : (isRushAI() ? 2 : 1)))
 			continue;
 		const Real score = (suppress ? 50 : 0) + (urgent ? 140 : 0) + (oil && !denyOil ? 50 : 0) +
-		                   (combo      ? 105
+		                   (raid       ? 29
+		                    : combo      ? 105
 		                    : aircraft ? 95
 		                    : antiAir  ? 80
 		                    : production ? 32
@@ -7487,7 +7551,9 @@ void AIPlayer::wingSorties()
 				const Real shorter = min(distance[i], distance[j]);
 				const Real longer = max(distance[i], distance[j]);
 				const Real penalty = flight[i]->isAirborneTarget() == flight[j]->isAirborneTarget() ? 0.0f : 450.0f;
-				const Real value = longer + 3.0f * (longer - shorter) + penalty;
+				const Real separation = coordinated ? WWMath::Sqrtf(wingDist(*flight[i]->getPosition(), *flight[j]->getPosition())) : 0;
+				const Real value = longer + (coordinated ? 5.0f : 3.0f) * (longer - shorter) + penalty +
+				                   separation + (coordinated && !flight[i]->isAirborneTarget() ? 600.0f : 0.0f);
 				if (first < 0 || value < cost)
 				{
 					first = j;
@@ -7501,6 +7567,16 @@ void AIPlayer::wingSorties()
 		flight[0] = flight[first];
 		flight[1] = flight[secondJet];
 		ready = 2;
+	}
+	if (coordinated && required == 4)
+	{
+		Int staged = 0;
+		for (Int i = 0; i < ready; ++i)
+			if (wingDist(*flight[i]->getPosition(), m_wingPocket) <= sqr(155.0f))
+				flight[staged++] = flight[i];
+		if (staged < required)
+			return;
+		ready = staged;
 	}
 	for (Int i = 0; i < required; ++i)
 	{
@@ -7529,7 +7605,9 @@ void AIPlayer::wingSorties()
 	}
 	if (required == 2 && m_wingPartner == INVALID_ID)
 		flight[0]->getAI()->aiAttackObject(best, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
-	m_wingNext = now + (support && (required == 2 || ready >= 4) ? second / 2 : (isRushAI() ? second : 2 * second));
+	// Give both aircraft time to adopt the order before another target sweep.
+	m_wingNext = now + (coordinated ? (required == 4 ? 8 * second : 2 * second) :
+	                    support && (required == 2 || ready >= 4) ? second / 2 : (isRushAI() ? second : 2 * second));
 	m_strategy = "Raptor strike";
 }
 
@@ -9028,6 +9106,13 @@ void AIPlayer::doCapture()
 		}
 	}
 
+	const Bool secureOil = TheGameLogic->usesWingCoordination() && m_wingRole == WingFlank;
+	if (secureOil && capturer)
+	{
+		for (auto &id : m_scoutID)
+			if (id == capturer->getID())
+				id = INVALID_ID;
+	}
 	// Find nearest visible neutral tech building
 	const Int me = m_player->getPlayerIndex();
 	Object *target = nullptr;
@@ -9041,6 +9126,8 @@ void AIPlayer::doCapture()
 		if( !maverickKnowsAbout( obj, me ) )
 			continue;
 		const Bool laneOil=m_wingRole==WingFlank && wingDist(*obj->getPosition(),m_wingOil)<sqr(480.0f);
+		if (secureOil && obj->getTemplate()->getName() != "TechOilDerrick")
+			continue;
 		if (TheGameLogic->usesWingSupport() && m_wingRole == WingFlank && !laneOil)
 			continue;
 		const Real d = m_wingRole==WingFlank ?
@@ -9074,8 +9161,17 @@ void AIPlayer::doCapture()
 
 	AIUpdateInterface *ai = capturer->getAI();
 	const Bool reclaim = TheGameLogic->usesWingSupport() && m_wingRole == WingFlank;
-	if( ai == nullptr || (!ai->isIdle() && (!reclaim || !ai->getCurrentVictim()) && (m_wingRole!=WingFlank || ai->isMoving())) ||
-		capturer->testStatus( OBJECT_STATUS_IS_USING_ABILITY ) )
+	if (!ai || capturer->testStatus(OBJECT_STATUS_IS_USING_ABILITY))
+		return;
+	// A second order resets the facing and unpack timers, even while the
+	// ability has not set IS_USING_ABILITY yet. Let it finish approaching.
+	if (secureOil)
+	{
+		auto capture = capturer->findSpecialAbilityUpdate(SPECIAL_INFANTRY_CAPTURE_BUILDING);
+		if (capture && capture->isActive())
+			return;
+	}
+	else if (!ai->isIdle() && (!reclaim || !ai->getCurrentVictim()) && (m_wingRole != WingFlank || ai->isMoving()))
 		return;
 
 	static const AsciiString captureUpgradeName( "Upgrade_InfantryCaptureBuilding" );
@@ -9084,11 +9180,17 @@ void AIPlayer::doCapture()
 	if( mod && captureUpgrade && mod->getPercentReady() < 1.0f && !m_player->hasUpgradeComplete( captureUpgrade ) )
 	{
 		buildUpgrade( captureUpgradeName );
+		if (secureOil && !ai->isMoving() && wingDist(*capturer->getPosition(), *target->getPosition()) > sqr(180.0f))
+			ai->aiMoveToPosition(target->getPosition(), CMD_FROM_AI);
 		return;
 	}
 
 	if( mod && TheActionManager->canCaptureBuilding( capturer, target, CMD_FROM_AI ) )
+	{
+		// A completed approach can leave a stale goal while the infantry is idle.
+		// Issue the capture at the derrick even if the path already ended there.
 		mod->doSpecialPowerAtObject( target, 0 );
+	}
 	else
 		ai->aiMoveToObject( target, CMD_FROM_AI );
 }

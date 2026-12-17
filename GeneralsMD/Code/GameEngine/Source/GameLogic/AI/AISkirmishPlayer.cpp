@@ -246,6 +246,9 @@ void AISkirmishPlayer::processBaseBuilding()
 			}
 			if ((isWingPocket() && curPlan->isKindOf(KINDOF_FS_WARFACTORY)) || deferBaseDefense(curPlan) || (limitRushFactories && curPlan->isKindOf(KINDOF_FS_WARFACTORY)))
 				continue;
+			if (curPlan->isKindOf(KINDOF_FS_BASE_DEFENSE) && !m_player->getSide().startsWith("GLA") &&
+			    !wingDefenseSite(*info->getLocation()))
+				continue;
 			// Make sure it is safe to build here.
 			if (!isLocationSafe(info->getLocation(), curPlan)) {
 				continue;
@@ -384,6 +387,13 @@ void AISkirmishPlayer::onUnitProduced( Object *factory, Object *unit )
  */
 Bool AISkirmishPlayer::startTraining( WorkOrder *order, Bool busyOK, AsciiString teamName)
 {
+	if (hasRadarVanOrOrder(order->m_thing))
+	{
+		// Retire the duplicate request instead of blocking the scripted team.
+		order->m_numRequired = order->m_numCompleted;
+		queueRushUnit("VehicleQuadCannon");
+		return FALSE;
+	}
 	Object *factory = findFactory(order->m_thing, busyOK);
 	if( factory )
 	{
@@ -710,7 +720,7 @@ Bool AISkirmishPlayer::buildBaseDefenseAtEntrance(const ThingTemplate *defense)
 				Coord3D pos = entrance;
 				pos.x += inward.x*behind - inward.y*across;
 				pos.y += inward.y*behind + inward.x*across;
-				if (!isOnBaseLevel(&pos) || TheBuildAssistant->isLocationLegalToBuild(&pos, defense, angle,
+				if (!wingDefenseSite(pos) || !isOnBaseLevel(&pos) || TheBuildAssistant->isLocationLegalToBuild(&pos, defense, angle,
 						BuildAssistant::TERRAIN_RESTRICTIONS|BuildAssistant::NO_OBJECT_OVERLAP, nullptr, m_player) != LBC_OK)
 					continue;
 				TheTerrainVisual->removeAllBibs();
@@ -763,7 +773,8 @@ void AISkirmishPlayer::buildAIBaseDefenseStructure(const AsciiString &thingName,
 			return;
 		}
 	}
-	if (buildBaseDefenseAtEntrance(tTemplate)) {
+	if (buildBaseDefenseAtEntrance(tTemplate) || (TheGameLogic->usesWingCoordination() &&
+	    (m_wingRole == WingFlank || isWingPocket()) && !m_player->getSide().startsWith("GLA"))) {
 		return;
 	}
 	do {
