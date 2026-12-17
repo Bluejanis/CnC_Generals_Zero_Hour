@@ -7,7 +7,11 @@ All players need this release, otherwise matches with AI players go out of sync.
 - On Hostile Dawn, place an Air Force General in the corner between two allies on a three-player team. Maverick and Rush automatically coordinate the pocket and flanks. You can play any of the three roles yourself.
 - The pocket builds King Raptors, patrols friendly airspace and attacks in pairs. Against GLA, Stealth Fighters use Bunker Busters and the Raptors target the same tunnel to catch the evacuation. Air Force reserves Spy Satellite to maintain detection on Stealth tunnel approaches.
 - Flanks contest oil derricks, provide anti-air cover and reinforce the pocket. The AI can share a flank supply once its owner has a second source and enough cash.
-- Use matching 1.6.3 builds for every player. Replay playback distinguishes these orders from 1.6.2.
+- Flanks now intercept capture infantry near held oil and support Raptor strikes. Air Force prioritizes targets already engaged by allies, checks the approach before raiding exposed airfields and keeps a reserve. Raptors turn back if they spot new anti-air defenses on approach.
+- GLA also limits Radar Van production outside Hostile Dawn, including on Defcon 6.
+- GLA counts queued Radar Vans and redirects duplicate production toward Quads. Fixed defenses cover the approaches. Infantry can finish capture orders without being reassigned to scouting.
+- Online AI slots keep army, color, start and team selections across refreshes and AI changes. The host checks that guests received the same settings.
+- Use this exact build on every computer, including those running earlier 1.6.3 previews. Older recordings retain their original AI behavior.
 
 ## New in 1.6.2
 

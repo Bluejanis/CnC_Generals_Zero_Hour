@@ -234,6 +234,7 @@ public:
 
   UnsignedShort getSuperweaponRestriction() const; ///< Get any optional limits on superweapons
   void setSuperweaponRestriction();
+  Bool usesWingTactics() const { return m_wingTactics; }
   Bool usesWingCoordination() const { return m_wingCoordination; }
   Bool usesWingSupport() const { return m_wingSupport; }
   Bool usesWingStrategy() const { return m_wingStrategy; }
@@ -461,6 +462,7 @@ public:
   UnsignedShort m_superweaponRestriction;
   UnsignedShort m_noRushMinutes = 0;
   Bool m_teamStrategy = FALSE;
+  Bool m_wingTactics = FALSE;
   Bool m_wingCoordination = FALSE;
   Bool m_wingSupport = FALSE;
   Bool m_wingStrategy = FALSE;

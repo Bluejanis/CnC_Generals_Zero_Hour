@@ -42,6 +42,8 @@
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Object.h"
+#include "Common/GlobalData.h"
+#include "Common/Player.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
@@ -193,6 +195,11 @@ void MissileAIUpdate::projectileLaunchAtObjectOrPosition(
 	DEBUG_ASSERTCRASH(specificBarrelToUse>=0, ("specificBarrelToUse must now be explicit"));
 
 	m_launcherID = launcher ? launcher->getID() : INVALID_ID;
+	if (TheGlobalData->m_headless && launcher && strstr(launcher->getTemplate()->getName().str(), "JetRaptor") &&
+	    launcher->getControllingPlayer())
+		printf("GX_FLIGHT %u %d %d %d %d %s\n", TheGameLogic->getFrame(), launcher->getControllingPlayer()->getPlayerIndex(),
+		       int(m_launcherID), int(getObject()->getID()), victim ? int(victim->getID()) : -1,
+		       victim ? victim->getTemplate()->getName().str() : "-");
 	m_detonationWeaponTmpl = detWeap;
 	m_extraBonusFlags = launcher ? launcher->getWeaponBonusCondition() : 0;
 

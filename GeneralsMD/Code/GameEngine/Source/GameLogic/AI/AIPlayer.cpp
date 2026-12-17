@@ -32,6 +32,7 @@
 #include "Common/GameMemory.h"
 #include "Common/GameState.h"
 #include "Common/GlobalData.h"
+#include "Common/Recorder.h"
 #include "Common/PerfTimer.h"
 #include "Common/Player.h"
 #include "Common/SpecialPower.h"
@@ -3667,7 +3668,9 @@ static Bool isRadarVan(const ThingTemplate *unit)
 // produce several detectors before the first one appears.
 Bool AIPlayer::hasRadarVanOrOrder(const ThingTemplate *unit) const
 {
-	if (!TheGameLogic->usesWingCoordination() || !isMaverickAI() || !unit || !isRadarVan(unit))
+	if (!unit || !isRadarVan(unit) || !isMaverickAI() ||
+	    (!TheGameLogic->usesWingCoordination() &&
+	     (!TheGameLogic->usesTeamStrategy() || (TheRecorder && !TheRecorder->usesWingTactics()))))
 		return FALSE;
 	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
 	{
@@ -7011,10 +7014,45 @@ void AIPlayer::wingFlank()
 	const UnsignedInt now = TheGameLogic->getFrame();
 	Object *threat = nullptr;
 	Real closest = sqr(support ? 1080.0f : 680.0f);
+	const Bool tactics = TheGameLogic->usesWingTactics();
+	Object *intruder = nullptr, *strike = nullptr;
+	Coord3D posts[2] = {m_wingOil, m_wingOil};
+	Bool held[2] = {};
+	Real closestIntruder = sqr(510.0f);
 	Object *units[64];
 	Int count = 0;
 	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
 	{
+		if (tactics && !o->isEffectivelyDead() && !o->isContained())
+		{
+			const auto relation = m_player->getRelationship(o->getTeam());
+			const Real d = wingDist(*o->getPosition(), m_wingOil);
+			if (relation == ALLIES || o->getControllingPlayer() == m_player)
+			{
+				if (d < sqr(480.0f) && o->getTemplate()->getName() == "TechOilDerrick")
+				{
+					const Int end = o->getPosition()->y > m_wingOil.y ? 1 : 0;
+					held[end] = TRUE;
+					posts[end] = maverickComputeOffsetToward(*o->getPosition(), m_wingOil, 65.0f);
+				}
+				if (o->isKindOf(KINDOF_AIRCRAFT) && o->getAI())
+				{
+					Object *target = o->getAI()->getCurrentVictim();
+					if (target && !target->isEffectivelyDead() && wingAA(target) &&
+					    m_player->getRelationship(target->getTeam()) == ENEMIES &&
+					    wingDist(*target->getPosition(), m_wingOil) < sqr(680.0f) &&
+					    maverickKnowsAbout(target, m_player->getPlayerIndex()) && !TheGameLogic->isNoRushProtected(target, m_player))
+						strike = target;
+				}
+			}
+			else if (relation == ENEMIES && d < closestIntruder && o->isKindOf(KINDOF_INFANTRY) &&
+			         (o->hasSpecialPower(SPECIAL_INFANTRY_CAPTURE_BUILDING) || o->hasSpecialPower(SPECIAL_BLACKLOTUS_CAPTURE_BUILDING)) &&
+			         maverickKnowsAbout(o, m_player->getPlayerIndex()) && !TheGameLogic->isNoRushProtected(o, m_player))
+			{
+				closestIntruder = d;
+				intruder = o;
+			}
+		}
 		if (o->isEffectivelyDead() || o->isContained() || !o->isKindOf(KINDOF_CAN_ATTACK) ||
 		    o->isKindOf(KINDOF_STRUCTURE) || o->isKindOf(KINDOF_PROJECTILE))
 			continue;
@@ -7052,7 +7090,13 @@ void AIPlayer::wingFlank()
 	const Coord3D screen = maverickComputeOffsetToward(m_wingPocket, m_baseCenter, 395.0f);
 	for (Int i = 0; i < need; ++i)
 	{
-		const Coord3D goalPos = threat ? *threat->getPosition() : (support && i % 2 ? screen : m_wingOil);
+		// Leave a pair on pocket duty. The lane pair splits across the two
+		// oil clusters, intercepts capturers and helps finish allied air strikes.
+		const Int end = i / 2;
+		Object *priority = threat;
+		if (!priority && tactics && !(i % 2))
+			priority = intruder && (held[0] || held[1]) ? intruder : strike;
+		const Coord3D goalPos = priority ? *priority->getPosition() : (support && i % 2 ? screen : posts[end]);
 		Int best = i;
 		for (Int j = i; j < count; ++j)
 			if (units[j]->getID() == m_wingGuard[i] ||
@@ -7065,11 +7109,15 @@ void AIPlayer::wingFlank()
 		const Bool fresh = m_wingGuard[i] != unit->getID();
 		m_wingGuard[i] = unit->getID();
 		auto ai = unit->getAI();
-		if (threat && ai->getCurrentVictim() != threat &&
-		    unit->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, threat, CMD_FROM_AI) >=
+		if (priority && ai->getCurrentVictim() != priority &&
+		    unit->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, priority, CMD_FROM_AI) >=
 		        ATTACKRESULT_POSSIBLE_AFTER_MOVING)
-			ai->aiAttackObject(threat, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
-		else if (!threat && (!ai->isAttacking() || (support && i % 2 &&
+		{
+			if (TheGlobalData->m_headless && !threat)
+				printf("GX_COVER %u %d %d %s\n", now, int(unit->getID()), int(priority->getID()), priority == intruder ? "capture" : "strike");
+			ai->aiAttackObject(priority, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+		}
+		else if (!priority && (!ai->isAttacking() || (support && i % 2 &&
 		         wingDist(*unit->getPosition(), goalPos) > sqr(530.0f))) &&
 		         (fresh || ai->isIdle() ||
 		          (now % (6 * LOGICFRAMES_PER_SECOND) == 0 && wingDist(*unit->getPosition(), goalPos) > sqr(390.0f))))
@@ -7104,6 +7152,7 @@ static Bool wingOilBlocked(Player *player, Object *oil)
 void AIPlayer::wingSorties()
 {
 	const Bool coordinated = TheGameLogic->usesWingCoordination();
+	const Bool tactics = TheGameLogic->usesWingTactics();
 	const Bool support = TheGameLogic->usesWingSupport();
 	const UnsignedInt now = TheGameLogic->getFrame();
 	const UnsignedInt second = LOGICFRAMES_PER_SECOND;
@@ -7204,6 +7253,8 @@ void AIPlayer::wingSorties()
 	Int queued = 0, queuedStealth = 0;
 	const Bool saving = TheGameLogic->isNoRushEconomyPhase() && !preparingArmy();
 	Object *flight[32], *bomber = nullptr, *aa[64];
+	Object *raiders[32];
+	Int raidCount = 0;
 	Int ready = 0, fighters = 0, stealth = 0, fields = 0, guns = 0, orphaned = 0;
 	Bool gla = FALSE;
 	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
@@ -7277,6 +7328,9 @@ void AIPlayer::wingSorties()
 		if ((watching || m_wingTunnel != INVALID_ID) &&
 		    (o->getID() == m_wingBomber || o->getID() == m_wingGuard[0] || o->getID() == m_wingGuard[1]))
 			continue;
+		if (tactics && raidCount < 32 && !stealthJet && armed && o->isAirborneTarget() &&
+		    ai->getCurrentVictim() && ai->getCurrentVictim()->isKindOf(KINDOF_FS_AIRFIELD))
+			raiders[raidCount++] = o;
 		if (support && armed && weapon->getRemainingAmmo() < static_cast<UnsignedInt>(weapon->getClipSize()))
 		{
 			if (pulse && o->isAirborneTarget() && ai->isIdle() && wingFinished(home))
@@ -7327,6 +7381,29 @@ void AIPlayer::wingSorties()
 				queueRushUnit("JetRaptor");
 		}
 	}
+	// Visibility changes during the approach. Only use guns seen by this player,
+	// and wait for the complete scan so object iteration order cannot hide them.
+	for (Int i = 0; i < raidCount; ++i)
+	{
+		Object *jet = raiders[i];
+		auto ai = jet->getAI();
+		const Object *field = ai->getCurrentVictim();
+		if (!field)
+			continue;
+		for (Int j = 0; j < guns; ++j)
+		{
+			const Coord3D &gun = *aa[j]->getPosition();
+			if (wingDist(gun, *field->getPosition()) > sqr(510.0f) &&
+			    wingDist(gun, *jet->getPosition()) > sqr(390.0f))
+				continue;
+			if (TheGlobalData->m_headless)
+				printf("GX_ABORT %u %d %d %d\n", now, int(jet->getID()), int(field->getID()), int(aa[j]->getID()));
+			ai->aiEnter(TheGameLogic->findObjectByID(jet->getProducerID()), CMD_FROM_AI);
+			m_openRunway = INVALID_ID;
+			m_lastRaid = now;
+			break;
+		}
+	}
 	if (!ready)
 		return;
 	// Assemble over the pocket, keeping flight distances close for paired volleys.
@@ -7347,12 +7424,17 @@ void AIPlayer::wingSorties()
 		return;
 	// Count friendly fire missions once per sweep, including missiles that
 	// are still travelling after their launch aircraft has turned home.
+	ObjectID groundTargets[64];
+	Int engaged = 0;
 	ObjectID missions[128];
 	Int missionCount = 0;
 	for (Object *ally = TheGameLogic->getFirstObject(); ally && missionCount < 128; ally = ally->getNextObject())
 	{
 		if (ally->getControllingPlayer() != m_player && m_player->getRelationship(ally->getTeam()) != ALLIES)
 			continue;
+		if (tactics && engaged < 64 && ally->isKindOf(KINDOF_VEHICLE) && !ally->isKindOf(KINDOF_AIRCRAFT) &&
+		    !ally->isEffectivelyDead() && !ally->isContained() && ally->getAI() && ally->getAI()->getCurrentVictim())
+			groundTargets[engaged++] = ally->getAI()->getCurrentVictim()->getID();
 		auto projectile = ally->getProjectileUpdateInterface();
 		if (projectile)
 		{
@@ -7451,10 +7533,27 @@ void AIPlayer::wingSorties()
 			if (wingDist(approach, gun) < sqr(raid ? 460.0f : (denyOil ? 410.0f : 255.0f)))
 				++danger;
 		}
-		// Commit a four-plane raid only with a reserve and a clear return path.
-		if (raid && (danger || guns == 64 || ready < 8 || assembled < 4 ||
-		             o->getShroudedStatus(m_player->getPlayerIndex()) > OBJECTSHROUD_PARTIAL_CLEAR))
-			continue;
+		// A scout can reveal an exposed airfield before the fourth jet assembles.
+		// Recheck the entire corridor on launch and do not repeat raids continuously.
+		const Bool runway = tactics && o->isKindOf(KINDOF_FS_AIRFIELD);
+		if (raid)
+		{
+			const Bool visible = o->getShroudedStatus(m_player->getPlayerIndex()) <= OBJECTSHROUD_PARTIAL_CLEAR;
+			if (danger || guns == 64)
+			{
+				if (runway && m_openRunway == o->getID())
+					m_openRunway = INVALID_ID;
+				continue;
+			}
+			if (runway && visible)
+			{
+				m_openRunway = o->getID();
+				m_runwaySeen = now;
+			}
+			if ((!visible && !(runway && m_openRunway == o->getID() && now - m_runwaySeen <= 12 * second)) ||
+			    ready < (runway ? 6 : 8) || assembled < 4 || (tactics && m_lastRaid && now - m_lastRaid < 30 * second))
+				continue;
+		}
 		if (production && (danger || ready < 6))
 			continue;
 		if (denyOil && (!oil || danger || assembled < 2 || guns == 64 || ready < 4 ||
@@ -7464,8 +7563,13 @@ void AIPlayer::wingSorties()
 		const Bool suppress = support && antiAir && ready >= 4;
 		if (!urgent && danger > (suppress ? 4 : (isRushAI() ? 2 : 1)))
 			continue;
-		const Real score = (suppress ? 50 : 0) + (urgent ? 140 : 0) + (oil && !denyOil ? 50 : 0) +
-		                   (raid       ? 29
+		Int supporting = 0;
+		for (Int j = 0; j < engaged; ++j)
+			if (groundTargets[j] == o->getID())
+				++supporting;
+		const Real score = (supporting ? (antiAir ? 85 : 45) : 0) + (suppress ? 50 : 0) + (urgent ? 140 : 0) + (oil && !denyOil ? 50 : 0) +
+		                   (runway     ? 70
+		                    : raid     ? 29
 		                    : combo      ? 105
 		                    : aircraft ? 95
 		                    : antiAir  ? 80
@@ -7605,6 +7709,17 @@ void AIPlayer::wingSorties()
 	}
 	if (required == 2 && m_wingPartner == INVALID_ID)
 		flight[0]->getAI()->aiAttackObject(best, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+	if (tactics && required == 4)
+		m_lastRaid = now;
+	if (TheGlobalData->m_headless)
+	{
+		Int supporting = 0;
+		for (Int j = 0; j < engaged; ++j)
+			if (groundTargets[j] == best->getID())
+				++supporting;
+		printf("GX_ORDER %u %d %d %s %d %d\n", now, m_player->getPlayerIndex(), int(best->getID()),
+		       best->getTemplate()->getName().str(), required, supporting);
+	}
 	// Give both aircraft time to adopt the order before another target sweep.
 	m_wingNext = now + (coordinated ? (required == 4 ? 8 * second : 2 * second) :
 	                    support && (required == 2 || ready >= 4) ? second / 2 : (isRushAI() ? second : 2 * second));

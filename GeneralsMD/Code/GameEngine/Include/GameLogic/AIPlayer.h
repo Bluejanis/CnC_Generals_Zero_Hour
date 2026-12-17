@@ -302,6 +302,10 @@ protected:
 	Coord3D m_wingScanPos{};
 	UnsignedInt m_wingScanUntil = 0;
 	UnsignedInt m_wingReserveUntil = 0;
+	// Briefly remember an observed open runway and the focus of an allied attack.
+	ObjectID m_openRunway = INVALID_ID;
+	UnsignedInt m_runwaySeen = 0;
+	UnsignedInt m_lastRaid = 0;
 	ObjectID m_wingPartner = INVALID_ID;
 	ObjectID m_wingTarget = INVALID_ID;
 	UnsignedInt m_wingLaunch = 0;
