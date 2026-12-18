@@ -7292,6 +7292,149 @@ static Bool wingRouteUnsafe(const Coord3D &from, const Coord3D &to, const Coord3
 	return wingDist(nearest, gun) < sqr(TheGameLogic->usesWingRoutes() ? 245.0f : 365.0f);
 }
 
+Bool AIPlayer::waitsForVolley(ObjectID jet) const
+{
+	for (Int i = 0; i < m_volleySize; ++i)
+		if (m_volley[i].launch && (m_volley[i].jet[0] == jet || m_volley[i].jet[1] == jet))
+			return TRUE;
+	return FALSE;
+}
+
+Bool AIPlayer::isVolleyTarget(ObjectID target) const
+{
+	for (Int i = 0; i < m_volleySize; ++i)
+		if (m_volley[i].target == target)
+			return TRUE;
+	return FALSE;
+}
+
+void AIPlayer::launchDueRaptorPairs()
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	for (Int i = 0; i < m_volleySize; ++i)
+	{
+		RaptorPair &pair = m_volley[i];
+		if (!pair.launch || now < pair.launch)
+			continue;
+		pair.launch = 0;
+		Object *target = TheGameLogic->findObjectByID(pair.target);
+		if (!target || target->isEffectivelyDead() || m_player->getRelationship(target->getTeam()) != ENEMIES)
+			continue;
+		for (ObjectID id : pair.jet)
+		{
+			Object *jet = TheGameLogic->findObjectByID(id);
+			if (wingFinished(jet) && jet->getControllingPlayer() == m_player && jet->getAI())
+				jet->getAI()->aiAttackObject(target, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+		}
+	}
+	if (m_volleySize && now >= m_volleyEnd)
+		m_volleySize = 0;
+}
+
+// Pairs strike separate air defenses at the same moment, so no gun survives to cover another.
+Bool AIPlayer::planRaptorVolley(Object **flight, Int ready, Object **aa, Int guns, const ObjectID *missions, Int missionCount)
+{
+	constexpr Real raptorSpeed = 175.0f;
+	constexpr Int fullGunList = 64;
+	if (m_volleySize || guns >= fullGunList)
+		return FALSE;
+	Object *jets[32];
+	Int assembled = 0;
+	for (Int i = 0; i < ready; ++i)
+		if (flight[i]->isAirborneTarget() && wingDist(*flight[i]->getPosition(), m_wingPocket) <= sqr(155.0f))
+			jets[assembled++] = flight[i];
+	if (assembled < 4)
+		return FALSE;
+
+	Object *targets[fullGunList];
+	Int count = 0;
+	for (Int i = 0; i < guns; ++i)
+	{
+		Object *gun = aa[i];
+		Bool inbound = FALSE;
+		for (Int j = 0; j < missionCount; ++j)
+			inbound |= missions[j] == gun->getID();
+		if (inbound || !gun->isKindOf(KINDOF_VEHICLE) || gun->isContained() || TheGameLogic->isNoRushProtected(gun, m_player) ||
+		    jets[0]->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, gun, CMD_FROM_AI) < ATTACKRESULT_POSSIBLE_AFTER_MOVING)
+			continue;
+		Int at = count++;
+		const Real distance = wingDist(*gun->getPosition(), m_wingPocket);
+		for (; at > 0 && wingDist(*targets[at - 1]->getPosition(), m_wingPocket) > distance; --at)
+			targets[at] = targets[at - 1];
+		targets[at] = gun;
+	}
+	if (count > maxRaptorPairs)
+		count = maxRaptorPairs;
+
+	auto removeTarget = [&](Int index) {
+		for (Int i = index + 1; i < count; ++i)
+			targets[i - 1] = targets[i];
+		--count;
+	};
+	auto unsafe = [&](const Object *target) {
+		for (Int g = 0; g < guns; ++g)
+		{
+			Bool struck = FALSE;
+			for (Int k = 0; k < count; ++k)
+				struck |= aa[g] == targets[k];
+			if (!struck && wingRouteUnsafe(m_wingPocket, *target->getPosition(), *aa[g]->getPosition()))
+				return TRUE;
+		}
+		return FALSE;
+	};
+	for (Bool changed = TRUE; changed && count >= 2;)
+	{
+		changed = FALSE;
+		for (Int i = 0; i < count && !changed; ++i)
+		{
+			if (unsafe(targets[i]))
+			{
+				removeTarget(i);
+				changed = TRUE;
+			}
+		}
+		if (!changed && count > assembled / 2)
+		{
+			removeTarget(count - 1);
+			changed = TRUE;
+		}
+	}
+	if (count < 2)
+		return FALSE;
+
+	Real distance[maxRaptorPairs];
+	Real longest = 0;
+	for (Int t = 0; t < count; ++t)
+	{
+		RaptorPair &pair = m_volley[t];
+		pair.target = targets[t]->getID();
+		distance[t] = 0;
+		for (Int k = 0; k < 2; ++k)
+		{
+			Int pick = t * 2 + k;
+			for (Int j = pick + 1; j < assembled; ++j)
+				if (wingDist(*jets[j]->getPosition(), *targets[t]->getPosition()) <
+				    wingDist(*jets[pick]->getPosition(), *targets[t]->getPosition()))
+					pick = j;
+			Object *jet = jets[pick];
+			jets[pick] = jets[t * 2 + k];
+			jets[t * 2 + k] = jet;
+			pair.jet[k] = jet->getID();
+			distance[t] = max(distance[t], WWMath::Sqrtf(wingDist(*jet->getPosition(), *targets[t]->getPosition())));
+		}
+		longest = max(longest, distance[t]);
+	}
+	const UnsignedInt now = TheGameLogic->getFrame();
+	for (Int t = 0; t < count; ++t)
+		m_volley[t].launch = now + UnsignedInt((longest - distance[t]) / raptorSpeed * LOGICFRAMES_PER_SECOND);
+	m_volleySize = count;
+	m_volleyEnd = now + UnsignedInt((longest / raptorSpeed + 6.0f) * LOGICFRAMES_PER_SECOND);
+	launchDueRaptorPairs();
+	m_wingNext = now + 2 * LOGICFRAMES_PER_SECOND;
+	m_strategy = "Raptor volley";
+	return TRUE;
+}
+
 void AIPlayer::wingSorties()
 {
 	const Bool formation = TheGameLogic->usesWingFormation();
@@ -7312,6 +7455,9 @@ void AIPlayer::wingSorties()
 			partner->getAI()->aiAttackObject(target, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
 		m_wingPartner = INVALID_ID;
 	}
+	const Bool volleys = TheGameLogic->followsAIRules(AI_RULES_MASS_STRIKES);
+	if (volleys)
+		launchDueRaptorPairs();
 	// The scan lasts about 13 seconds. Start late enough to cover an
 	// incoming flight, or immediately if a recently observed entrance hides.
 	if (m_wingScanTarget != INVALID_ID && now < m_wingScanUntil)
@@ -7487,7 +7633,7 @@ void AIPlayer::wingSorties()
 		// be reassigned before they report their first target.
 		if (coordinated && !o->isAirborneTarget() && !ai->isIdle())
 			continue;
-		if (!armed || ai->isAttacking() || ai->getCurrentVictim() || o->getID() == m_wingPartner)
+		if (!armed || ai->isAttacking() || ai->getCurrentVictim() || o->getID() == m_wingPartner || waitsForVolley(o->getID()))
 			continue;
 		auto body = o->getBodyModule();
 		if (body && body->getHealth() < body->getMaxHealth() * (formation ? 0.87f : (isRushAI() ? 0.37f : 0.58f)))
@@ -7596,7 +7742,8 @@ void AIPlayer::wingSorties()
 		for (Int j = 0; j < guns; ++j)
 		{
 			const Coord3D &gun = *aa[j]->getPosition();
-			if (formation && (aa[j] == field || !wingRouteUnsafe(*jet->getPosition(), *field->getPosition(), gun)))
+			if (formation && (aa[j] == field || isVolleyTarget(aa[j]->getID()) ||
+			                  !wingRouteUnsafe(*jet->getPosition(), *field->getPosition(), gun)))
 				continue;
 			if (!formation && wingDist(gun, *field->getPosition()) > sqr(510.0f) &&
 			    wingDist(gun, *jet->getPosition()) > sqr(390.0f))
@@ -7659,6 +7806,9 @@ void AIPlayer::wingSorties()
 		else if (ally->isKindOf(KINDOF_AIRCRAFT) && ally->getAI() && ally->getAI()->getCurrentVictim())
 			missions[missionCount++] = ally->getAI()->getCurrentVictim()->getID();
 	}
+
+	if (volleys && support && planRaptorVolley(flight, ready, aa, guns, missions, missionCount))
+		return;
 
 	Coord3D turn = {};
 	Bool routed = FALSE;

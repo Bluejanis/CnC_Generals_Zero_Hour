@@ -317,6 +317,20 @@ protected:
 	UnsignedInt m_wingNext = 0;
 	ObjectID m_wingTunnel = INVALID_ID;
 	UnsignedInt m_wingImpact = 0;
+	struct RaptorPair
+	{
+		ObjectID jet[2];
+		ObjectID target;
+		UnsignedInt launch;
+	};
+	static constexpr Int maxRaptorPairs = 16;
+	RaptorPair m_volley[maxRaptorPairs] = {};
+	Int m_volleySize = 0;
+	UnsignedInt m_volleyEnd = 0;
+	Bool planRaptorVolley(Object **flight, Int ready, Object **aa, Int guns, const ObjectID *missions, Int missionCount);
+	void launchDueRaptorPairs();
+	Bool waitsForVolley(ObjectID jet) const;
+	Bool isVolleyTarget(ObjectID target) const;
 	static constexpr Int wingPosts = 32;
 	ObjectID m_routeTarget = INVALID_ID;
 	ObjectID m_routeJet[2] = {};
