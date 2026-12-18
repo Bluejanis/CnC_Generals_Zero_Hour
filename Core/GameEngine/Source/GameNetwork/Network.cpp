@@ -37,6 +37,7 @@
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "GameNetwork/NetworkInterface.h"
+#include <chrono>
 #include "GameNetwork/udp.h"
 #include "GameNetwork/Transport.h"
 #include "WWLib/strtok_r.h"
@@ -117,6 +118,8 @@ public:
 	virtual UnsignedInt getBufferedFramesAvailable() override;
 	virtual UnsignedInt getFrameRate() override { return m_frameRate; }
 	virtual UnsignedInt getPacketArrivalCushion() override;								///< Returns the smallest packet arrival cushion since this was last called.
+	void toggleMatchPause() override;
+	std::chrono::steady_clock::time_point m_pauseStart{};
 	virtual Bool isFrameDataReady() override;
 	virtual Bool isStalling() override;
 	virtual void parseUserList( const GameInfo *game ) override;
@@ -334,6 +337,7 @@ void Network::init()
 		return;
 	}
 
+	m_pauseStart = {};
 	m_conMgr = NEW ConnectionManager;
 	m_conMgr->init();
 
@@ -558,6 +562,10 @@ void Network::updateLogicFrame()
 		if (m_localStatus == NETLOCALSTATUS_INGAME) {
 			Int executionFrame = getExecutionFrame();
 
+			// Withhold the tick at the barrier even if the pause packet
+			// is delayed. No peer can execute that frame without our count.
+			if (m_conMgr->pauseFrame() && m_conMgr->pauseFrame() < UnsignedInt(executionFrame))
+				executionFrame = m_conMgr->pauseFrame();
 			// Send command counts for all the frames we can.
 			for (Int i = m_lastFrameCompleted + 1; i < executionFrame; ++i) {
 				m_conMgr->processFrameTick(i);
@@ -567,7 +575,9 @@ void Network::updateLogicFrame()
 		}
 
 		//DEBUG_LOG(("Next Execution Frame - %d, last frame completed - %d", getExecutionFrame(), m_lastFrameCompleted));
-		m_lastFrame = TheGameLogic->getFrame();
+		// Revisit the outstanding counts on resume, even at the same frame.
+		if (!m_conMgr->pauseFrame())
+			m_lastFrame = TheGameLogic->getFrame();
 	}
 }
 
@@ -585,6 +595,14 @@ Bool Network::processCommand(GameMessage *msg)
 		Int executionFrame = getExecutionFrame();
 		DEBUG_LOG(("Network::processCommand - local player leaving, executionFrame = %d, player leaving on frame %d", executionFrame, executionFrame+1));
 
+		if (m_conMgr->pauseFrame())
+		{
+			if (TheGameInfo && TheGameInfo->getLocalSlotNum() == 0)
+				toggleMatchPause();
+			m_conMgr->expireMatchPause();
+			for (Int i = m_lastFrameCompleted + 1; i < executionFrame; ++i)
+				m_conMgr->processFrameTick(i);
+		}
 		m_conMgr->handleLocalPlayerLeaving(executionFrame+1);
 		m_conMgr->processFrameTick(executionFrame); // This is the last command we will execute, so send the command count.
 																								// Also, we are guaranteed not to send any more commands for this frame
@@ -767,6 +785,24 @@ void Network::update()
 		endOfGameCheck();
 	}
 
+	if (m_localStatus == NETLOCALSTATUS_INGAME && m_conMgr && m_conMgr->pauseFrame() &&
+	    TheGameLogic->getFrame() >= m_conMgr->pauseFrame())
+	{
+		// Continue pumping transport, chat and disconnects above. Never
+		// consume a command frame during the pause. Recover if the host drops.
+		using Clock = std::chrono::steady_clock;
+		const auto now = Clock::now();
+		if (m_pauseStart == Clock::time_point{})
+			m_pauseStart = now;
+		if (now - m_pauseStart < std::chrono::seconds(120))
+			return;
+		if (TheGameInfo && TheGameInfo->getLocalSlotNum() == 0)
+			toggleMatchPause();
+		else
+			m_conMgr->expireMatchPause();
+	}
+	m_pauseStart = {};
+
 	if (AllCommandsReady(TheGameLogic->getFrame())) {
 		// If all the commands are ready for the next frame...
 		m_conMgr->handleAllCommandsReady();
@@ -879,6 +915,12 @@ Bool Network::timeForNewFrame() {
 /**
  * Returns true if the game commands for the next frame have been put on the command list.
  */
+void Network::toggleMatchPause()
+{
+	if (m_conMgr && m_localStatus == NETLOCALSTATUS_INGAME)
+		m_conMgr->toggleMatchPause(getExecutionFrame());
+}
+
 Bool Network::isFrameDataReady() {
 	return (m_frameDataReady || (m_localStatus == NETLOCALSTATUS_LEFT));
 }

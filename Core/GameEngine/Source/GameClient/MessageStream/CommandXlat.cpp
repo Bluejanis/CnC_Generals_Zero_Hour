@@ -4445,7 +4445,12 @@ GameMessageDisposition CommandTranslator::translateGameMessage(const GameMessage
 		case GameMessage::MSG_META_TOGGLE_PAUSE:
 		case GameMessage::MSG_META_TOGGLE_PAUSE_ALT:
 		{
-			if (!TheGameLogic->isInMultiplayerGame())
+			if (TheGameLogic->isInMultiplayerGame() && TheNetwork)
+			{
+				TheNetwork->toggleMatchPause();
+				disp = DESTROY_MESSAGE;
+			}
+			else if (!TheGameLogic->isInMultiplayerGame() || TheGameLogic->isInSkirmishGame())
 			{
 				if (TheGameLogic->isGamePaused())
 				{

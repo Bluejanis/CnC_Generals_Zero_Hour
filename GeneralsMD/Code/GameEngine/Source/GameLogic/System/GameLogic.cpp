@@ -1640,7 +1640,7 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 
 	m_teamStrategy = TheGameInfo && (!TheRecorder || TheRecorder->usesTeamStrategy()) &&
 		!isInSinglePlayerGame() && !isChallengeCampaign;
-	m_wingTactics = m_wingCoordination = m_wingSupport = m_wingStrategy = FALSE;
+	m_wingFormation = m_wingTactics = m_wingCoordination = m_wingSupport = m_wingStrategy = FALSE;
 	if (m_teamStrategy && (!TheRecorder || TheRecorder->usesWingStrategy()))
 	{
 		AsciiString map = TheGameInfo->getMap();
@@ -1649,6 +1649,7 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 		m_wingSupport = m_wingStrategy && (!TheRecorder || TheRecorder->usesWingSupport());
 		m_wingCoordination = m_wingSupport && (!TheRecorder || TheRecorder->usesWingCoordination());
 		m_wingTactics = m_wingCoordination && (!TheRecorder || TheRecorder->usesWingTactics());
+		m_wingFormation = m_wingTactics && (!TheRecorder || TheRecorder->usesWingFormation());
 	}
 	populateRandomSideAndColor( TheGameInfo );
 	populateRandomStartPosition( TheGameInfo );

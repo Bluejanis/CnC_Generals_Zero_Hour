@@ -246,6 +246,8 @@ int playNetworkGame()
 	UnsignedInt endFrame = 0;
 	UnsignedInt orders = 0;
 	UnsignedInt lastProgress = timeGetTime();
+	const bool testPause = getenv("GX_TEST_PAUSE") != nullptr;
+	Bool pauseSent = FALSE, resumeSent = FALSE;
 	while (endFrame == 0 || TheGameLogic->getFrame() < endFrame)
 	{
 		TheMessageStream->propagateMessages();
@@ -257,6 +259,20 @@ int playNetworkGame()
 			return 1;
 		}
 
+		if (testPause && endFrame && TheGameInfo->getLocalSlotNum() == 0)
+		{
+			if (!pauseSent && TheGameLogic->getFrame() >= 90)
+			{
+				pauseSent = TRUE;
+				TheNetwork->toggleMatchPause();
+			}
+			if (pauseSent && !resumeSent && timeGetTime() - lastProgress > 1100)
+			{
+				printf("RESUME frame=%u\n", TheGameLogic->getFrame());
+				TheNetwork->toggleMatchPause();
+				resumeSent = TRUE;
+			}
+		}
 		TheNetwork->UPDATE();
 		if (TheNetwork->isFrameDataReady())
 		{
@@ -299,6 +315,8 @@ int playNetworkGame()
 		}
 	}
 
+	if (testPause && TheGameInfo->getLocalSlotNum() == 0 && !resumeSent)
+		return 1;
 	// Leave like in the quit menu, because the other players may continue. The network sends this without another logic frame.
 	TheMessageStream->appendMessage(GameMessage::MSG_SELF_DESTRUCT)->appendBooleanArgument(TRUE);
 	TheMessageStream->appendMessage(GameMessage::MSG_CLEAR_GAME_DATA);

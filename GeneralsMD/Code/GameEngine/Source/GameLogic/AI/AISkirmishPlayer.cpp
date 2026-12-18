@@ -387,6 +387,12 @@ void AISkirmishPlayer::onUnitProduced( Object *factory, Object *unit )
  */
 Bool AISkirmishPlayer::startTraining( WorkOrder *order, Bool busyOK, AsciiString teamName)
 {
+	if (preferGattling(order->m_thing))
+	{
+		order->m_numRequired = order->m_numCompleted;
+		queueRushUnit("TankGattling");
+		return FALSE;
+	}
 	if (hasRadarVanOrOrder(order->m_thing))
 	{
 		// Retire the duplicate request instead of blocking the scripted team.
