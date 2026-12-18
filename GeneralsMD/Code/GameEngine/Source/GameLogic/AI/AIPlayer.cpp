@@ -7623,7 +7623,7 @@ void AIPlayer::wingSorties()
 	Object *raiders[32];
 	Int raidCount = 0;
 	Int ready = 0, fighters = 0, stealth = 0, fields = 0, guns = 0, orphaned = 0;
-	Bool gla = FALSE;
+	Bool gla = FALSE, stealthGla = FALSE;
 	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
 	{
 		if (o->isEffectivelyDead() || o->isContained() || o->isKindOf(KINDOF_PROJECTILE))
@@ -7633,8 +7633,7 @@ void AIPlayer::wingSorties()
 			if (m_player->getRelationship(o->getTeam()) == ENEMIES && maverickKnowsAbout(o, m_player->getPlayerIndex()))
 			{
 				gla |= o->getControllingPlayer()->getSide().startsWith("GLA");
-				if (o->getControllingPlayer()->getSide() == "GLAStealthGeneral")
-					m_wingReserveUntil = now + 75 * second;
+				stealthGla |= o->getControllingPlayer()->getSide() == "GLAStealthGeneral";
 				if (guns < 64 && !o->isKindOf(KINDOF_AIRCRAFT) && o->isKindOf(KINDOF_CAN_ATTACK) &&
 				    maverickTemplateCanAttackAir(o->getTemplate()))
 					aa[guns++] = o;
@@ -7727,6 +7726,11 @@ void AIPlayer::wingSorties()
 		else if (ready < 32)
 			flight[ready++] = o;
 	}
+	// The scan is held for the Bunker Buster strike on hidden tunnels, so only while that strike can fly.
+	const UpgradeTemplate *bunkerBusters = TheUpgradeCenter->findUpgrade("Upgrade_AmericaBunkerBusters");
+	if (stealthGla && (!TheGameLogic->followsAIRules(AI_RULES_MASS_STRIKES) ||
+	                   (bomber && bunkerBusters && m_player->hasUpgradeComplete(bunkerBusters))))
+		m_wingReserveUntil = now + 75 * second;
 	if (pulse)
 	{
 		const UnsignedInt cash = m_player->getMoney()->countMoney();
