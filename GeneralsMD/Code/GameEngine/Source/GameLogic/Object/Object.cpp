@@ -4768,9 +4768,6 @@ void Object::onDie( DamageInfo *damageInfo )
 	m_hasDiedAlready = true;
 #endif
 
-	if (TheGlobalData->m_headless && !isKindOf(KINDOF_PROJECTILE) && getControllingPlayer())
-		printf("GX_DEATH %u %d %d %d %s\n", TheGameLogic->getFrame(), getControllingPlayer()->getPlayerIndex(),
-		       int(getID()), int(damageInfo->in.m_sourceID), getTemplate()->getName().str());
 	Bool selfInflicted = (damageInfo->in.m_sourceID == getID());
 
 	// FIRST, call our die modules.

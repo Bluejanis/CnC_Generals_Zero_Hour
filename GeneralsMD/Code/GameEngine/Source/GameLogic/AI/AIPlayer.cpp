@@ -7313,8 +7313,6 @@ void AIPlayer::wingFlank()
 		    unit->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, priority, CMD_FROM_AI) >=
 		        ATTACKRESULT_POSSIBLE_AFTER_MOVING)
 		{
-			if (TheGlobalData->m_headless && !threat)
-				printf("GX_COVER %u %d %d %s\n", now, int(unit->getID()), int(priority->getID()), priority == intruder ? "capture" : "strike");
 			ai->aiAttackObject(priority, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
 		}
 		else if (line && !priority)
@@ -7796,8 +7794,6 @@ void AIPlayer::wingSorties()
 				}
 				id = INVALID_ID;
 			}
-			if (TheGlobalData->m_headless)
-				printf("GX_ROUTE %u %d %d %d\n", now, m_player->getPlayerIndex(), int(m_routeTarget), int(!cancel));
 			m_routeTarget = INVALID_ID;
 		}
 	}
@@ -7827,8 +7823,6 @@ void AIPlayer::wingSorties()
 			if (!formation && wingDist(gun, *field->getPosition()) > sqr(510.0f) &&
 			    wingDist(gun, *jet->getPosition()) > sqr(390.0f))
 				continue;
-			if (TheGlobalData->m_headless)
-				printf("GX_ABORT %u %d %d %d\n", now, int(jet->getID()), int(field->getID()), int(aa[j]->getID()));
 			ai->aiEnter(TheGameLogic->findObjectByID(jet->getProducerID()), CMD_FROM_AI);
 			if (field->isKindOf(KINDOF_FS_AIRFIELD))
 			{
@@ -8234,15 +8228,6 @@ void AIPlayer::wingSorties()
 		flight[0]->getAI()->aiAttackObject(best, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
 	if (tactics && required == 4)
 		m_lastRaid = now;
-	if (TheGlobalData->m_headless)
-	{
-		Int supporting = 0;
-		for (Int j = 0; j < engaged; ++j)
-			if (groundTargets[j] == best->getID())
-				++supporting;
-		printf("GX_ORDER %u %d %d %s %d %d\n", now, m_player->getPlayerIndex(), int(best->getID()),
-		       best->getTemplate()->getName().str(), required, supporting);
-	}
 	// Give both aircraft time to adopt the order before another target sweep.
 	m_wingNext = now + (TheGameLogic->usesWingRoutes() && required <= 2 ? second * 3 / 5 : coordinated ? (required == 4 ? 8 * second : 2 * second) :
 	                    support && (required == 2 || ready >= 4) ? second / 2 : (isRushAI() ? second : 2 * second));
