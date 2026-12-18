@@ -35,6 +35,7 @@
 enum { INVALID_SKILLSET_SELECTION = -1 };
 
 class BuildListInfo;
+class SpecialPowerModuleInterface;
 
 /**
  * When a team is selected for training, a list of these
@@ -296,7 +297,8 @@ protected:
 	void doRushOpening();
 	void updateWing();
 	void prepareSneakAttack();
-	void digTunnelNear(Object *worker, const ThingTemplate *tunnel);
+	Bool digTunnelNear(Object *worker, const ThingTemplate *tunnel);
+	void fireSneakAttack(SpecialPowerModuleInterface *power);
 	Bool findMassStrikeTarget(Coord3D *retPos, Real weaponRadius);
 	ObjectID m_sneakExit = INVALID_ID;
 	UnsignedInt m_sneakOrders = 0;

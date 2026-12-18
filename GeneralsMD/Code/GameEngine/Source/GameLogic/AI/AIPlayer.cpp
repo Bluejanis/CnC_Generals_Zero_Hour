@@ -8258,10 +8258,10 @@ static Object *nearestEnemyStructure(const Player *player, const Coord3D &pos, R
 	return nearest;
 }
 
-void AIPlayer::digTunnelNear(Object *worker, const ThingTemplate *tunnel)
+Bool AIPlayer::digTunnelNear(Object *worker, const ThingTemplate *tunnel)
 {
 	if (m_player->getMoney()->countMoney() < tunnel->calcCostToBuild(m_player))
-		return;
+		return FALSE;
 	const Real angle = tunnel->getPlacementViewAngle();
 	for (Real distance = 60.0f; distance <= 240.0f; distance += 30.0f)
 	{
@@ -8276,11 +8276,24 @@ void AIPlayer::digTunnelNear(Object *worker, const ThingTemplate *tunnel)
 			        worker, m_player) != LBC_OK)
 				continue;
 			TheTerrainVisual->removeAllBibs();
-			TheBuildAssistant->buildObjectNow(worker, tunnel, &pos, angle, m_player);
-			return;
+			return TheBuildAssistant->buildObjectNow(worker, tunnel, &pos, angle, m_player) != nullptr;
 		}
 	}
 	TheTerrainVisual->removeAllBibs();
+	return FALSE;
+}
+
+void AIPlayer::fireSneakAttack(SpecialPowerModuleInterface *power)
+{
+	const Player *enemy = m_player->getCurrentEnemy();
+	const SpecialPowerTemplate *sneakAttack = power->getSpecialPowerTemplate();
+	const ThingTemplate *exitType = power->getReferenceThingTemplate();
+	Coord3D location;
+	if (!enemy || !exitType ||
+	    !m_player->computeSuperweaponTarget(sneakAttack, &location, enemy->getPlayerIndex(), max(50.0f, sneakAttack->getRadiusCursorRadius())) ||
+	    !m_player->calcClosestConstructionZoneLocation(exitType, &location) || location.lengthSqr() <= 0.0f)
+		return;
+	power->doSpecialPowerAtLocation(&location, INVALID_ANGLE, COMMAND_FIRED_BY_SCRIPT);
 }
 
 // Fill the tunnels before the Sneak Attack opens, then empty them at the new exit at once.
@@ -8293,7 +8306,7 @@ void AIPlayer::prepareSneakAttack()
 	if (!tunnels)
 		return;
 
-	Bool ready = FALSE;
+	SpecialPowerModuleInterface *sneakAttack = nullptr;
 	Object *entrance = nullptr, *exit = nullptr;
 	const ThingTemplate *tunnelType = nullptr;
 	Int workers = 0;
@@ -8303,8 +8316,9 @@ void AIPlayer::prepareSneakAttack()
 			continue;
 		if (o->isKindOf(KINDOF_DOZER))
 			++workers;
-		const SpecialPowerModuleInterface *power = o->findSpecialPowerModuleInterface(SPECIAL_SNEAK_ATTACK);
-		ready |= power && power->isReady();
+		SpecialPowerModuleInterface *power = o->findSpecialPowerModuleInterface(SPECIAL_SNEAK_ATTACK);
+		if (power && power->isReady())
+			sneakAttack = power;
 		if (!o->isKindOf(KINDOF_STRUCTURE) || !o->getContain() || !o->getContain()->isTunnelContain())
 			continue;
 		if (isSneakAttackTunnel(o))
@@ -8323,7 +8337,7 @@ void AIPlayer::prepareSneakAttack()
 	if (exit)
 	{
 		m_sneakExit = exit->getID();
-		m_sneakOrders = now + 3 * second;
+		m_sneakOrders = now + second;
 		m_sneakWorkerDug = FALSE;
 		m_sneakLoadStart = 0;
 		exit->getContain()->orderAllPassengersToExit(CMD_FROM_AI, FALSE);
@@ -8331,29 +8345,29 @@ void AIPlayer::prepareSneakAttack()
 		return;
 	}
 	Object *sneak = TheGameLogic->findObjectByID(m_sneakExit);
-	if (sneak && now >= m_sneakOrders && now < m_sneakOrders + 9 * second)
+	if (sneak && now >= m_sneakOrders && now < m_sneakOrders + 11 * second)
 	{
 		Object *target = nearestEnemyStructure(m_player, *sneak->getPosition(), 1400.0f);
 		for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
 		{
 			if (o->getControllingPlayer() != m_player || o->isEffectivelyDead() || o->isContained() || !o->getAI() ||
-			    !o->getAI()->isIdle() || wingDist(*o->getPosition(), *sneak->getPosition()) > sqr(320.0f))
+			    wingDist(*o->getPosition(), *sneak->getPosition()) > sqr(320.0f))
 				continue;
+			// The base builder claims idle workers, so the one that came through digs before it is sent home.
 			if (o->isKindOf(KINDOF_DOZER))
 			{
 				if (!m_sneakWorkerDug && tunnelType)
-				{
-					digTunnelNear(o, tunnelType);
-					m_sneakWorkerDug = TRUE;
-				}
+					m_sneakWorkerDug = digTunnelNear(o, tunnelType);
 			}
+			else if (!o->getAI()->isIdle())
+				continue;
 			else if (target && o->isKindOf(KINDOF_CAN_ATTACK) && !o->isKindOf(KINDOF_STRUCTURE))
 				o->getAI()->aiAttackMoveToPosition(target->getPosition(), NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
 		}
 		return;
 	}
 
-	if (!ready || !entrance)
+	if (!sneakAttack || !entrance)
 	{
 		m_sneakLoadStart = 0;
 		return;
@@ -8363,7 +8377,10 @@ void AIPlayer::prepareSneakAttack()
 	const Int capacity = tunnels->getContainMax();
 	Int loaded = tunnels->getContainCount();
 	const UnsignedInt waited = now - m_sneakLoadStart;
-	if (loaded >= capacity || waited > 120 * second || (waited > 60 * second && loaded * 2 >= capacity))
+	const Bool manned = loaded >= capacity || (waited > 60 * second && loaded * 2 >= capacity);
+	if (manned)
+		fireSneakAttack(sneakAttack);
+	if (manned || waited > 120 * second)
 		return;
 	m_sneakLoading = TRUE;
 
