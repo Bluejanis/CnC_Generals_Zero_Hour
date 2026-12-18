@@ -1,4 +1,5 @@
 // Version details in the file properties of GeneralsXZH.exe, filled in by CMakeLists.txt.
+// An exe without them looks more suspicious to virus scanners.
 #include <winres.h>
 
 VS_VERSION_INFO VERSIONINFO
