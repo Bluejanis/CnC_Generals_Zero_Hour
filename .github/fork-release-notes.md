@@ -4,27 +4,29 @@ All players need this release, otherwise matches with AI players go out of sync.
 
 ## New in 1.6.4
 
-- Use **Pause/Break** or choose **Pause** or **Resume** beside Options in the in-game menu. In multiplayer the host controls the pause and play resumes automatically after two minutes. Use the same version on every computer.
-- The online host keeps Rush and Maverick army, color, start and team selections on return to the same lobby with the same map and AI roster.
-- On Hostile Dawn, King Raptors regroup before strikes, avoid known anti-aircraft fire and prioritize exposed armor. Two target an Emperor or Overlord. One handles an ordinary tank. Jets can fly around defended approaches via a waypoint and cancel when a new gun appears. The pocket skips barracks.
-- Flanks keep mobile anti-aircraft units near the pocket entrance and spread the rest across the oil approaches. Surplus vehicles advance beyond the first line and production shifts away from excess anti-aircraft units. Tank Hunters can occupy nearby bunkers. The pocket saves its Particle Cannon for strategic targets.
+- Press **Pause/Break** or use **Pause** and **Resume** in the in-game menu. In multiplayer only the host pauses, and play resumes after two minutes. A pause no longer opens the disconnect window.
+- The online host keeps Rush and Maverick army, color, start and team selections when returning to the same lobby. A lobby refresh no longer switches the host back to an older map.
+- AI superweapons aim at the largest group of enemy units and buildings, across all opponents.
+- GLA AI fills its tunnels with its strongest units and a worker, then launches the Sneak Attack. They come out together at the new tunnel and attack, and the worker digs another Tunnel Network there.
+- Against Stealth GLA, Air Force holds its Spy Satellite only while a Stealth Fighter with Bunker Busters is ready.
+- On Hostile Dawn, King Raptors gather before strikes and fly around known anti-air. With four or more ready, pairs hit several Quad Cannons or Gattling Tanks at the same moment. Two Raptors attack an Emperor or Overlord, one an ordinary tank. The pocket skips barracks.
+- Flanks keep mobile anti-air near the pocket entrance and spread the rest across the oil approaches. Surplus vehicles advance, and Tank Hunters can occupy nearby bunkers.
+- Replays from 1.6.2 and later play back unchanged. Replays from 1.6.1 and older go out of sync.
 
 ## New in 1.6.3
 
 - On Hostile Dawn, place an Air Force General in the corner between two allies on a three-player team. Maverick and Rush automatically coordinate the pocket and flanks. You can play any of the three roles yourself.
 - The pocket builds King Raptors, patrols friendly airspace and attacks in pairs. Against GLA, Stealth Fighters use Bunker Busters and the Raptors target the same tunnel to catch the evacuation. Air Force reserves Spy Satellite to maintain detection on Stealth tunnel approaches.
-- Flanks contest oil derricks, provide anti-air cover and reinforce the pocket. The AI can share a flank supply once its owner has a second source and enough cash.
-- Flanks now intercept capture infantry near held oil and support Raptor strikes. Air Force prioritizes targets already engaged by allies, checks the approach before raiding exposed airfields and keeps a reserve. Raptors turn back if they spot new anti-air defenses on approach.
-- GLA also limits Radar Van production outside Hostile Dawn, including on Defcon 6.
-- GLA counts queued Radar Vans and redirects duplicate production toward Quads. Fixed defenses cover the approaches. Infantry can finish capture orders without being reassigned to scouting.
+- Flanks contest oil derricks, provide anti-air cover, intercept capture infantry near held oil and support Raptor strikes. The AI can share a flank supply once its owner has a second source and enough cash.
+- Air Force prioritizes targets already engaged by allies, checks the approach before raiding exposed airfields and keeps a reserve. Raptors turn back if they spot new anti-air defenses on approach.
+- GLA limits Radar Vans on every map. It counts queued ones and builds Quads instead of duplicates. Fixed defenses cover the approaches. Infantry can finish capture orders without being reassigned to scouting.
 - Online AI slots keep army, color, start and team selections across refreshes and AI changes. The host checks that guests received the same settings.
-- Use this exact build on every computer, including those running earlier 1.6.3 previews. Older recordings retain their original AI behavior.
 
 ## New in 1.6.2
 
 ### Team play and replays
 
-- Use the same build on every computer. LAN and Generals Online check the simulation profile and tick rate even with No Rush off.
+- LAN and Generals Online check the simulation profile and tick rate, also with No Rush off.
 - Random starts favor nearby teammates and keep manually selected positions.
 - Maverick and Rush allies share targets, assemble for timed attacks, help threatened allies and divide supplies. They adjust production to scouted threats and send damaged units for repairs. Rush can switch to rebuilding after costly raids.
 - During No Rush, AI players start mobilizing in the last 30% of the countdown, up to three minutes. Base defenses wait until the final minute.
@@ -33,7 +35,7 @@ All players need this release, otherwise matches with AI players go out of sync.
 
 ### No Rush
 
-- Hosts can choose No Rush in Skirmish, LAN, and Generals Online custom lobbies. The choices are Off, 5m, 10m, 15m, and 20m.
+- Hosts choose No Rush in the Skirmish and LAN lobbies, and when creating a Generals Online game. The choices are Off, 5m, 10m, 15m, and 20m.
 - While the countdown runs, hostile attacks and captures against a player's units and buildings in their starting base are blocked. You can scout enemy bases and fight in neutral territory. Scouts inside an enemy base can be attacked by that base's defenders.
 - AI armies prioritize supplies and renewable income, then prepare defenses in the final minute based on their scouting. They keep their Command Centers for the whole match.
 - Online guests confirm the host's rule before the match can start. Use matching versions on both sides of a LAN match.
