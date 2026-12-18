@@ -297,8 +297,13 @@ protected:
 	void doRushOpening();
 	void updateWing();
 	void prepareSneakAttack();
-	Bool digTunnelNear(Object *worker, const ThingTemplate *tunnel);
+	Bool digTunnelNear(Object *worker, const ThingTemplate *tunnel, const Coord3D &center);
 	void fireSneakAttack(SpecialPowerModuleInterface *power);
+	Int armedValueNear(const Coord3D &pos, Real range, Bool own) const;
+	Bool sneakFrontHolds(const Object *front) const;
+	void raidFromTunnel(const Object *front, const ThingTemplate *tunnelType);
+	Coord3D m_sneakFront{};
+	UnsignedInt m_sneakWave = 0;
 	Bool findMassStrikeTarget(Coord3D *retPos, Real weaponRadius);
 	ObjectID m_sneakExit = INVALID_ID;
 	UnsignedInt m_sneakOrders = 0;
