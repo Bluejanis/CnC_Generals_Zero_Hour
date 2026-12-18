@@ -3742,8 +3742,7 @@ Bool AIPlayer::wingGuardAssigned(ObjectID id) const
 Bool AIPlayer::hasRadarVanOrOrder(const ThingTemplate *unit) const
 {
 	if (!unit || !isRadarVan(unit) || !isMaverickAI() ||
-	    (!TheGameLogic->usesWingCoordination() &&
-	     (!TheGameLogic->usesTeamStrategy() || (TheRecorder && !TheRecorder->usesWingTactics()))))
+	    (!TheGameLogic->usesWingCoordination() && !TheGameLogic->followsAIRules(AI_RULES_WING_TACTICS)))
 		return FALSE;
 	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
 	{

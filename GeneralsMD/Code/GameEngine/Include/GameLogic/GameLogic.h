@@ -29,6 +29,7 @@
 
 #pragma once
 
+#include "Common/AIRules.h"
 #include "Common/GameCommon.h"	// ensure we get DUMP_PERF_STATS, or not
 #include "Common/GameType.h"
 #include "Common/Snapshot.h"
@@ -241,6 +242,7 @@ public:
   Bool usesWingSupport() const { return m_wingSupport; }
   Bool usesWingStrategy() const { return m_wingStrategy; }
   Bool usesTeamStrategy() const { return m_teamStrategy; }
+  Bool followsAIRules(AIRules rules) const { return m_aiRules >= rules; }
   UnsignedShort getNoRushMinutes() const { return m_noRushMinutes; }
   UnsignedInt getNoRushEndFrame() const;
   Bool isNoRushActive() const;
@@ -464,6 +466,7 @@ public:
   UnsignedShort m_superweaponRestriction;
   UnsignedShort m_noRushMinutes = 0;
   Bool m_teamStrategy = FALSE;
+  Int m_aiRules = AI_RULES_RETAIL;
   Bool m_wingRoutes = FALSE;
   Bool m_wingFormation = FALSE;
   Bool m_wingTactics = FALSE;

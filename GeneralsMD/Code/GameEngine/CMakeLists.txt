@@ -1,5 +1,6 @@
 set(GAMEENGINE_SRC
 #    Include/Common/AcademyStats.h
+    Include/Common/AIRules.h
     Include/Common/ActionManager.h
 #    Include/Common/ArchiveFile.h
 #    Include/Common/ArchiveFileSystem.h

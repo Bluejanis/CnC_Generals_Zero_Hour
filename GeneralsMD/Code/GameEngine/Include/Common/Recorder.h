@@ -24,6 +24,7 @@
 
 #pragma once
 
+#include "Common/AIRules.h"
 #include "Common/MessageStream.h"
 #include "GameNetwork/GameInfo.h"
 
@@ -178,13 +179,7 @@ public:
 
 	RecorderModeType getMode();												///< Returns the current operating mode.
 	Int getPlaybackSimulationRate() const { return m_playbackSimulationRate; }
-	Bool usesWingRoutes() const { return !isPlaybackMode() || m_routesReplay; }
-	Bool usesWingFormation() const { return !isPlaybackMode() || m_formationReplay; }
-	Bool usesWingTactics() const { return !isPlaybackMode() || m_tacticsReplay; }
-	Bool usesWingCoordination() const { return !isPlaybackMode() || m_coordinationReplay; }
-	Bool usesWingSupport() const { return !isPlaybackMode() || m_supportReplay; }
-	Bool usesWingStrategy() const { return !isPlaybackMode() || m_wingReplay; }
-	Bool usesTeamStrategy() const { return !isPlaybackMode() || m_teamStrategyReplay; }
+	Int getAIRules() const { return isPlaybackMode() ? m_replayAIRules : AI_RULES_CURRENT; }
 	Bool isPlaybackMode() const { return m_mode == RECORDERMODETYPE_PLAYBACK || m_mode == RECORDERMODETYPE_SIMULATION_PLAYBACK; }
 	void initControls();															///< Show or Hide the Replay controls
 
@@ -245,13 +240,7 @@ protected:
 	UnsignedInt m_replayWideCharBytes;
 
 	ReplayGameInfo m_gameInfo;
-	Bool m_teamStrategyReplay = FALSE;
-	Bool m_routesReplay = FALSE;
-	Bool m_formationReplay = FALSE;
-	Bool m_tacticsReplay = FALSE;
-	Bool m_coordinationReplay = FALSE;
-	Bool m_supportReplay = FALSE;
-	Bool m_wingReplay = FALSE;
+	Int m_replayAIRules = AI_RULES_RETAIL;
 	AsciiString m_matchLabel;
 	Bool m_autoName = TRUE;
 	Bool m_wasDesync;

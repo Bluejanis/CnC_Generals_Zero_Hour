@@ -1638,19 +1638,20 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 		}
 	}
 
-	m_teamStrategy = TheGameInfo && (!TheRecorder || TheRecorder->usesTeamStrategy()) &&
-		!isInSinglePlayerGame() && !isChallengeCampaign;
+	m_aiRules = TheGameInfo && !isInSinglePlayerGame() && !isChallengeCampaign ?
+		(TheRecorder ? TheRecorder->getAIRules() : AI_RULES_CURRENT) : AI_RULES_RETAIL;
+	m_teamStrategy = followsAIRules(AI_RULES_TEAM_STRATEGY);
 	m_wingRoutes = m_wingFormation = m_wingTactics = m_wingCoordination = m_wingSupport = m_wingStrategy = FALSE;
-	if (m_teamStrategy && (!TheRecorder || TheRecorder->usesWingStrategy()))
+	if (followsAIRules(AI_RULES_WING_STRATEGY))
 	{
 		AsciiString map = TheGameInfo->getMap();
 		map.toLower();
 		m_wingStrategy = map.endsWith("hostile dawn.map") || map.endsWith("hostile dawn");
-		m_wingSupport = m_wingStrategy && (!TheRecorder || TheRecorder->usesWingSupport());
-		m_wingCoordination = m_wingSupport && (!TheRecorder || TheRecorder->usesWingCoordination());
-		m_wingTactics = m_wingCoordination && (!TheRecorder || TheRecorder->usesWingTactics());
-		m_wingFormation = m_wingTactics && (!TheRecorder || TheRecorder->usesWingFormation());
-		m_wingRoutes = m_wingFormation && (!TheRecorder || TheRecorder->usesWingRoutes());
+		m_wingSupport = m_wingStrategy && followsAIRules(AI_RULES_WING_SUPPORT);
+		m_wingCoordination = m_wingSupport && followsAIRules(AI_RULES_WING_COORDINATION);
+		m_wingTactics = m_wingCoordination && followsAIRules(AI_RULES_WING_TACTICS);
+		m_wingFormation = m_wingTactics && followsAIRules(AI_RULES_WING_FORMATION);
+		m_wingRoutes = m_wingFormation && followsAIRules(AI_RULES_WING_ROUTES);
 	}
 	populateRandomSideAndColor( TheGameInfo );
 	populateRandomStartPosition( TheGameInfo );

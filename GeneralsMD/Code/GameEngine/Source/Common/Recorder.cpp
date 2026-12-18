@@ -669,7 +669,7 @@ void RecorderClass::startRecording(GameDifficulty diff, GameMode originalGameMod
 	DEBUG_LOG(("RecorderClass::startRecording - theSlotList = %s", theSlotList.str()));
 
 	// write slot list (starting spots, color, alliances, etc
-	m_file->writeFormat("GX=171;%s", theSlotList.str());
+	m_file->writeFormat("GX=%d;%s", AI_RULES_CURRENT, theSlotList.str());
 	m_file->writeChar("\0");
 
 	m_file->writeFormat("%d", localIndex);
@@ -1024,18 +1024,15 @@ Bool RecorderClass::readReplayHeader(ReplayHeader& header, const AsciiString& fi
 
 	// Read in the GameInfo
 	header.gameOptions = readAsciiString();
-	if (forPlayback)
+	Int aiRules = AI_RULES_RETAIL;
+	const char *rulesEnd = header.gameOptions.startsWith("GX=") ? strchr(header.gameOptions.str(), ';') : nullptr;
+	if (rulesEnd)
 	{
-		m_routesReplay = header.gameOptions.startsWith("GX=171;");
-		m_formationReplay = m_routesReplay || header.gameOptions.startsWith("GX=170;");
-		m_tacticsReplay = m_formationReplay || header.gameOptions.startsWith("GX=169;");
-		m_coordinationReplay = m_tacticsReplay || header.gameOptions.startsWith("GX=168;");
-		m_supportReplay = m_coordinationReplay || header.gameOptions.startsWith("GX=167;");
-		m_wingReplay = m_supportReplay || header.gameOptions.startsWith("GX=166;");
-		m_teamStrategyReplay = m_wingReplay || header.gameOptions.startsWith("GX=165;");
+		aiRules = atoi(header.gameOptions.str() + 3);
+		header.gameOptions = AsciiString(rulesEnd + 1);
 	}
-	if (header.gameOptions.startsWith("GX=171;") || header.gameOptions.startsWith("GX=170;") || header.gameOptions.startsWith("GX=169;") || header.gameOptions.startsWith("GX=168;") || header.gameOptions.startsWith("GX=167;") || header.gameOptions.startsWith("GX=165;") || header.gameOptions.startsWith("GX=166;"))
-		header.gameOptions = AsciiString(header.gameOptions.str() + 7);
+	if (forPlayback)
+		m_replayAIRules = aiRules;
 	m_gameInfo.reset();
 	m_gameInfo.enterGame();
 	DEBUG_LOG(("RecorderClass::readReplayHeader - GameInfo = %s", header.gameOptions.str()));

@@ -304,8 +304,8 @@ struct LANMessage
 #if RTS_ZEROHOUR && defined(RTS_EXPERIMENTAL_60HZ_SIMULATION)
 	static constexpr uint32_t localSimulationProfile = 0x5A483607;
 #elif RTS_ZEROHOUR
-	// Zero Hour 1.6.3 changes pocket air support and flank orders.
-	static constexpr uint32_t localSimulationProfile = 0x5A48330D;
+	// Change with AI_RULES_CURRENT.
+	static constexpr uint32_t localSimulationProfile = 0x5A48330E;
 #else
 	static constexpr uint32_t localSimulationProfile = 0x474E3604;
 #endif
