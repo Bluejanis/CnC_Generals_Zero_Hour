@@ -36,6 +36,7 @@ enum { INVALID_SKILLSET_SELECTION = -1 };
 
 class BuildListInfo;
 class SpecialPowerModuleInterface;
+namespace MaverickAI { struct TacticsScan; }
 
 /**
  * When a team is selected for training, a list of these
@@ -321,6 +322,7 @@ protected:
 	Bool m_sneakWorkerDug = FALSE;
 	void assignWing();
 	void wingSorties();
+	void followTunnelStrike();
 	void wingFlank();
 	void wingSupply();
 	enum WingRole { WingPending, WingPocket, WingFlank, WingNone };
@@ -371,6 +373,7 @@ protected:
 	void buildSpecificBuildingNearPosition(const AsciiString &thingName, const Coord3D *location);
 	void rebuildInfluence();
 	void doTactics();
+	void commandTeams(const MaverickAI::TacticsScan &scan);
 	void doRetreats();
 	void doCapture();
 	void doHijack();

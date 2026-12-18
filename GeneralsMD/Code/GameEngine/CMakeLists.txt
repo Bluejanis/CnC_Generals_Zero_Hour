@@ -837,6 +837,19 @@ set(GAMEENGINE_SRC
     Source/GameLogic/AI/AIGuardRetaliate.cpp
 #    Source/GameLogic/AI/AIPathfind.cpp
     Source/GameLogic/AI/AIPlayer.cpp
+    Source/GameLogic/AI/AIPlayerAdaptiveEconomy.cpp
+    Source/GameLogic/AI/AIPlayerAirWing.cpp
+    Source/GameLogic/AI/AIPlayerBasePlanning.cpp
+    Source/GameLogic/AI/AIPlayerMassStrike.cpp
+    Source/GameLogic/AI/AIPlayerOil.cpp
+    Source/GameLogic/AI/AIPlayerRaptorSorties.cpp
+    Source/GameLogic/AI/AIPlayerRetreats.cpp
+    Source/GameLogic/AI/AIPlayerRush.cpp
+    Source/GameLogic/AI/AIPlayerScouting.cpp
+    Source/GameLogic/AI/AIPlayerSneakAttack.cpp
+    Source/GameLogic/AI/AIPlayerTactics.cpp
+    Source/GameLogic/AI/AIPlayerTeamTactics.cpp
+    Source/GameLogic/AI/AIPlayerUnitTraits.cpp
     Source/GameLogic/AI/AISkirmishPlayer.cpp
     Source/GameLogic/AI/AIStates.cpp
     Source/GameLogic/AI/AITNGuard.cpp
