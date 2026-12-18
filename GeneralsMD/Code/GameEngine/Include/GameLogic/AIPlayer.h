@@ -302,6 +302,14 @@ protected:
 	Int armedValueNear(const Coord3D &pos, Real range, Bool own) const;
 	Bool sneakFrontHolds(const Object *front) const;
 	void raidFromTunnel(const Object *front, const ThingTemplate *tunnelType);
+	Bool playsOil() const;
+	Bool isOnOwnSide(const Coord3D &pos) const;
+	void captureOil();
+	Bool isOilCapturer(ObjectID id) const;
+	void digOilTunnels();
+	static constexpr Int maxOilCapturers = 4;
+	ObjectID m_oilCapturers[maxOilCapturers] = {};
+	UnsignedInt m_oilRecruited = 0;
 	Coord3D m_sneakFront{};
 	UnsignedInt m_sneakWave = 0;
 	Bool findMassStrikeTarget(Coord3D *retPos, Real weaponRadius);
