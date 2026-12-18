@@ -30,6 +30,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#include "Common/version.h"
 #include "Common/GameEngine.h"
 #include "Common/GameState.h"
 #include "Common/InterruptedMatch.h"
@@ -1025,8 +1026,10 @@ static void StartPressed()
 
 		if (TheNGMPGame->amIHost() && !TheNGMPGame->hasLobbyRulesAgreement())
 		{
-			const UnicodeString message = TheGameText->FETCH_OR_SUBSTITUTE("GUI:LobbyRulesAwaitingPlayers",
-				L"Waiting for compatible players. Everyone needs the same GeneralsX version and simulation speed.");
+			UnicodeString message;
+			message.format(TheGameText->FETCH_OR_SUBSTITUTE("GUI:LobbyRulesAwaitingPlayers",
+				L"Waiting for compatible players. Everyone needs GeneralsX %ls and the same simulation speed.").str(),
+				TheVersion->getUnicodeProductVersion().str());
 			GadgetListBoxAddEntryText(listboxGameSetupChat, message, GameSpyColor[GSCOLOR_DEFAULT], -1, -1);
 			return;
 		}
@@ -3474,7 +3477,10 @@ WindowMsgHandledType WOLGameSetupMenuSystem( GameWindow *window, UnsignedInt msg
 					{
 						if (TheNGMPGame && !TheNGMPGame->hasLobbyRulesAgreement())
 						{
-							GadgetListBoxAddEntryText(listboxGameSetupChat, UnicodeString(L"Waiting for the host. Check that everyone uses the same GeneralsX version and simulation speed."), GameSpyColor[GSCOLOR_DEFAULT], -1, -1);
+							UnicodeString message;
+							message.format(L"Waiting for the host. Check that everyone uses GeneralsX %ls and the same simulation speed.",
+								TheVersion->getUnicodeProductVersion().str());
+							GadgetListBoxAddEntryText(listboxGameSetupChat, message, GameSpyColor[GSCOLOR_DEFAULT], -1, -1);
 							break;
 						}
 						// GeneralsX @feature Bluejanis 15/12/2026 The map or save must be here before the player can accept.
