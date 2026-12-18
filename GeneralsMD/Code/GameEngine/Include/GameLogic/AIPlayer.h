@@ -294,6 +294,7 @@ protected:
 	void trainCounters();
 	void doRushOpening();
 	void updateWing();
+	Bool findMassStrikeTarget(Coord3D *retPos, Real weaponRadius);
 	void assignWing();
 	void wingSorties();
 	void wingFlank();

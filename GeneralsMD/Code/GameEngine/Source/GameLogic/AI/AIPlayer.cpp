@@ -1393,8 +1393,83 @@ void AIPlayer::onUnitProduced( Object *factory, Object *unit )
  */
 static Bool maverickKnowsAbout(const Object *obj, Int observerNdx);
 
+// Aim at the densest group of enemy units and buildings across all opponents.
+Bool AIPlayer::findMassStrikeTarget(Coord3D *retPos, Real weaponRadius)
+{
+	struct Asset
+	{
+		Coord3D pos;
+		Real value;
+	};
+	std::vector<Asset> assets;
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+	{
+		if (o->isEffectivelyDead() || o->isContained() || m_player->getRelationship(o->getTeam()) != ENEMIES ||
+		    !(o->isKindOf(KINDOF_STRUCTURE) || o->isKindOf(KINDOF_INFANTRY) || o->isKindOf(KINDOF_VEHICLE) ||
+		      o->isKindOf(KINDOF_AIRCRAFT)) ||
+		    (o->isKindOf(KINDOF_AIRCRAFT) && o->isSignificantlyAboveTerrain()) ||
+		    (isMaverickAI() && !maverickKnowsAbout(o, m_player->getPlayerIndex())) ||
+		    TheGameLogic->isNoRushProtected(o, m_player))
+			continue;
+		Real value = o->getTemplate()->calcCostToBuild(o->getControllingPlayer());
+		// Superweapons cannot destroy command centers or other superweapons.
+		if (o->isKindOf(KINDOF_COMMANDCENTER) || o->isKindOf(KINDOF_FS_SUPERWEAPON))
+			value /= 10;
+		if (value > 0)
+			assets.push_back({*o->getPosition(), value});
+	}
+
+	const Real radius = max(weaponRadius, 4 * PATHFIND_CELL_SIZE_F);
+	auto damage = [&](const Coord3D &center) {
+		Real total = 0;
+		for (const Asset &asset : assets)
+		{
+			const Real distance = wingDist(asset.pos, center);
+			if (distance < sqr(radius))
+				total += asset.value * (1.0f - WWMath::Sqrtf(distance) / (2 * radius));
+		}
+		return total;
+	};
+	Real best = 0;
+	Coord3D target = {};
+	for (const Asset &asset : assets)
+	{
+		const Real value = damage(asset.pos);
+		if (value > best)
+		{
+			best = value;
+			target = asset.pos;
+		}
+	}
+	if (best <= 0)
+		return FALSE;
+
+	Coord3D center = {};
+	Real weight = 0;
+	for (const Asset &asset : assets)
+	{
+		if (wingDist(asset.pos, target) < sqr(radius))
+		{
+			center.x += asset.pos.x * asset.value;
+			center.y += asset.pos.y * asset.value;
+			weight += asset.value;
+		}
+	}
+	center.x /= weight;
+	center.y /= weight;
+	if (damage(center) > best)
+		target = center;
+	target.z = TheTerrainLogic->getGroundHeight(target.x, target.y);
+	*retPos = target;
+	return TRUE;
+}
+
 Bool AIPlayer::computeSuperweaponTarget(const SpecialPowerTemplate *power, Coord3D *retPos, Int playerNdx, Real weaponRadius)
 {
+	if (TheGameLogic->followsAIRules(AI_RULES_MASS_STRIKES) && power &&
+	    power->getSpecialPowerType() != SPECIAL_SNEAK_ATTACK)
+		return findMassStrikeTarget(retPos, weaponRadius);
+
 	if (TheGameLogic->usesWingFormation() && isWingPocket() && power &&
 	    power->getSpecialPowerType() == SPECIAL_PARTICLE_UPLINK_CANNON)
 	{
@@ -3819,7 +3894,6 @@ void AIPlayer::update()
 		doCapture();
 		doHijack();
 	}
-
 }
 
 //----------------------------------------------------------------------------------------------------------
