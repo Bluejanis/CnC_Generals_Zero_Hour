@@ -88,6 +88,7 @@ int GeneralsXBrowserShouldHoldMatch(void);
 #include "Common/Xfer.h"
 #include "Common/XferCRC.h"
 #include "Common/XferDeepCRC.h"
+#include "Common/LocalFileSystem.h"
 #include "Common/GameSpyMiscPreferences.h"
 
 #include "GameClient/ControlBar.h"
@@ -6058,6 +6059,19 @@ void GameLogic::storeCRCBuffer(size_t size)
 	vec.insert(vec.begin(), m_crcWriteBuffer.begin(), m_crcWriteBuffer.begin() + size);
 }
 
+// GeneralsX @tweak Bluejanis 18/12/2026 Each dump holds the whole CRC history, about 66 MB.
+// Keep the newest few; the names sort by time.
+static void pruneDeepCRCDumps(const AsciiString &logDir, size_t keep)
+{
+	AsciiString dir = logDir;
+	dir.concat("/");
+	FilenameList dumps;
+	TheLocalFileSystem->getFileListInDirectory(dir, "", "deep_crc_*.bin", dumps, FALSE);
+	size_t excess = dumps.size() > keep ? dumps.size() - keep : 0;
+	for (FilenameList::const_iterator it = dumps.begin(); excess > 0 && it != dumps.end(); ++it, --excess)
+		remove(it->str());
+}
+
 void GameLogic::writeCRCBuffersToDisk(UnsignedInt frame) const
 {
 	AsciiString str;
@@ -6107,6 +6121,7 @@ void GameLogic::writeCRCBuffersToDisk(UnsignedInt frame) const
 	AsciiString logDir;
 	logDir.format("%sDebug", TheGlobalData->getPath_UserData().str());
 	TheFileSystem->createDirectory(logDir);
+	pruneDeepCRCDumps(logDir, 4);
 
 #ifdef _WIN32
 	str.format("%s\\deep_crc_%s_f%u.bin", logDir.str(), timebuf, frame);
