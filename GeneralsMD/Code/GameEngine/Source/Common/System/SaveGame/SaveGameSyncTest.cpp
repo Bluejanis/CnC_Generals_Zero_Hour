@@ -29,6 +29,7 @@
 #include "Common/PlayerList.h"
 #include "Common/RandomValue.h"
 #include "Common/ThingTemplate.h"
+#include "GameClient/DisconnectMenu.h"
 #include "GameClient/GameClient.h"
 #include "GameClient/MapUtil.h"
 #include "GameLogic/GameLogic.h"
@@ -266,12 +267,17 @@ int playNetworkGame()
 				pauseSent = TRUE;
 				TheNetwork->toggleMatchPause();
 			}
-			if (pauseSent && !resumeSent && timeGetTime() - lastProgress > 1100)
+			if (pauseSent && !resumeSent && timeGetTime() - lastProgress > TheGlobalData->m_networkDisconnectTime + 3000)
 			{
 				printf("RESUME frame=%u\n", TheGameLogic->getFrame());
 				TheNetwork->toggleMatchPause();
 				resumeSent = TRUE;
 			}
+		}
+		if (testPause && TheDisconnectMenu && TheDisconnectMenu->isScreenVisible())
+		{
+			printf("DISCONNECT frame=%u\n", TheGameLogic->getFrame());
+			return 1;
 		}
 		TheNetwork->UPDATE();
 		if (TheNetwork->isFrameDataReady())

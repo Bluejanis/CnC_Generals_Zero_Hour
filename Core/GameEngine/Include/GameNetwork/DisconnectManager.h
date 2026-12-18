@@ -69,6 +69,7 @@ protected:
 	Int untranslatedSlotPosition(Int slot, Int localSlot);
 	void resetPlayerTimeouts(ConnectionManager *conMgr);
 	void resetPlayerTimeout(Int slot);
+	Bool hasSilentPlayer(ConnectionManager *conMgr);
 	void resetPacketRouterTimeout();
 	void updateDisconnectStatus(ConnectionManager *conMgr);
 	void disconnectPlayer(Int slot, ConnectionManager *conMgr);

@@ -101,10 +101,18 @@ void DisconnectManager::update(ConnectionManager *conMgr) {
 		m_lastFrameTime = timeGetTime();
 	}
 
+	// A paused match stalls on purpose, so only a peer that stops sending keepalives counts as lost.
+	if (conMgr->pauseFrame() && TheGameLogic->getFrame() >= conMgr->pauseFrame()) {
+		m_lastFrameTime = timeGetTime();
+		sendKeepAlive(conMgr);
+		if (m_disconnectState == DISCONNECTSTATETYPE_SCREENOFF && hasSilentPlayer(conMgr)) {
+			turnOnScreen(conMgr);
+		}
+	}
 	// The game logic stalls on the frame we are currently waiting for commands on,
 	// so we have to check for the current logic frame being one higher than
 	// the last one we had the commands ready for.
-	if (TheGameLogic->getFrame() == m_lastFrame) {
+	else if (TheGameLogic->getFrame() == m_lastFrame) {
 		time_t curTime = timeGetTime();
 		if ((curTime - m_lastFrameTime) > TheGlobalData->m_networkDisconnectTime) {
 			if (m_disconnectState == DISCONNECTSTATETYPE_SCREENOFF) {
@@ -545,6 +553,18 @@ void DisconnectManager::resetPlayerTimeouts(ConnectionManager *conMgr) {
 			resetPlayerTimeout(slot);
 		}
 	}
+}
+
+Bool DisconnectManager::hasSilentPlayer(ConnectionManager *conMgr) {
+	const time_t curTime = timeGetTime();
+	for (Int i = 0; i < MAX_SLOTS; ++i) {
+		const Int slot = translatedSlotPosition(i, conMgr->getLocalPlayerID());
+		if (slot != -1 && conMgr->isPlayerConnected(i) &&
+			(curTime - m_playerTimeouts[slot]) > TheGlobalData->m_networkDisconnectTime) {
+			return TRUE;
+		}
+	}
+	return FALSE;
 }
 
 void DisconnectManager::resetPlayerTimeout(Int slot) {
