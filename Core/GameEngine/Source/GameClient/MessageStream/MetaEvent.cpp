@@ -987,9 +987,9 @@ void MetaMap::generateMetaMap()
 		MetaMapRec *map = getMetaMapRec(GameMessage::MSG_META_TOGGLE_PAUSE_ALT);
 		if (map->m_key == MK_NONE)
 		{
-			map->m_key = MK_P;
+			map->m_key = MK_PAUSE;
 			map->m_transition = DOWN;
-			map->m_modState = SHIFT; // Requires modifier to avoid key conflicts as a player.
+			map->m_modState = NONE;
 			map->m_usableIn = COMMANDUSABLE_EVERYWHERE;
 		}
 	}

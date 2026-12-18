@@ -311,6 +311,7 @@ KeyVal SDL3Keyboard::translateScanCodeToKeyVal(unsigned char scan)
 		case SDL_SCANCODE_F10: return KEY_F10;
 		case SDL_SCANCODE_F11: return KEY_F11;
 		case SDL_SCANCODE_F12: return KEY_F12;
+		case SDL_SCANCODE_PAUSE: return KEY_PAUSE;
 
 		// Numbers
 		case SDL_SCANCODE_1: return KEY_1;

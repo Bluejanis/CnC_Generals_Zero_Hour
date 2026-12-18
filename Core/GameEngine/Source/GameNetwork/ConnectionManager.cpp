@@ -777,7 +777,7 @@ void ConnectionManager::processChat(NetChatCommandMsg *msg)
 			m_pauseRevision = revision;
 			m_pauseFrame = (revision & 1) ? msg->getExecutionFrame() : 0;
 			if (TheInGameUI)
-				TheInGameUI->message(m_pauseFrame ? L"Match paused by host (Shift+P to resume, 2 minute limit)" : L"Match resumed");
+				TheInGameUI->message(m_pauseFrame ? L"Match paused by host (Pause/Break to resume, 2 minute limit)" : L"Match resumed");
 		}
 		return;
 	}
