@@ -787,6 +787,12 @@ Int parseLoadSave(char *args[], int num)
 }
 
 #if RTS_ZEROHOUR
+Int parseAITrace(char *args[], int num)
+{
+	TheWritableGlobalData->m_aiTrace = TRUE;
+	return 1;
+}
+
 Int parseSyncTestSave(char *args[], int num)
 {
 	if (num > 2)
@@ -1335,6 +1341,9 @@ static CommandLineParam paramsForEngineInit[] =
 #if RTS_ZEROHOUR
 	// -syncTestSave <frame> <name.sav>: write a save while playing with -syncTestLobby.
 	{ "-syncTestSave", parseSyncTestSave },
+
+	// -aiTrace: print AI decisions and deaths as GX_ lines, for scripts/qa/ai_match.py.
+	{ "-aiTrace", parseAITrace },
 #endif
 
 	// TheSuperHackers @feature bobtista 08/08/2026 Play a replay file from the command line.

@@ -1469,7 +1469,13 @@ Bool AIPlayer::computeSuperweaponTarget(const SpecialPowerTemplate *power, Coord
 {
 	if (TheGameLogic->followsAIRules(AI_RULES_MASS_STRIKES) && power &&
 	    power->getSpecialPowerType() != SPECIAL_SNEAK_ATTACK)
-		return findMassStrikeTarget(retPos, weaponRadius);
+	{
+		const Bool found = findMassStrikeTarget(retPos, weaponRadius);
+		if (TheGlobalData->m_aiTrace && found)
+			printf("GX_STRIKE %u %d %s %.0f %.0f\n", TheGameLogic->getFrame(), m_player->getPlayerIndex(),
+			       power->getName().str(), retPos->x, retPos->y);
+		return found;
+	}
 
 	if (TheGameLogic->usesWingFormation() && isWingPocket() && power &&
 	    power->getSpecialPowerType() == SPECIAL_PARTICLE_UPLINK_CANNON)
@@ -7369,6 +7375,8 @@ void AIPlayer::wingFlank()
 		    unit->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, priority, CMD_FROM_AI) >=
 		        ATTACKRESULT_POSSIBLE_AFTER_MOVING)
 		{
+			if (TheGlobalData->m_aiTrace && !threat)
+				printf("GX_COVER %u %d %d %d %s\n", now, m_player->getPlayerIndex(), int(unit->getID()), int(priority->getID()), priority == intruder ? "capture" : "strike");
 			ai->aiAttackObject(priority, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
 		}
 		else if (line && !priority)
@@ -7562,6 +7570,8 @@ Bool AIPlayer::planRaptorVolley(Object **flight, Int ready, Object **aa, Int gun
 		m_volley[t].launch = now + UnsignedInt((longest - distance[t]) / raptorSpeed * LOGICFRAMES_PER_SECOND);
 	m_volleySize = count;
 	m_volleyEnd = now + UnsignedInt((longest / raptorSpeed + 6.0f) * LOGICFRAMES_PER_SECOND);
+	if (TheGlobalData->m_aiTrace)
+		printf("GX_VOLLEY %u %d %d\n", now, m_player->getPlayerIndex(), count);
 	launchDueRaptorPairs();
 	m_wingNext = now + 2 * LOGICFRAMES_PER_SECOND;
 	m_strategy = "Raptor volley";
@@ -7814,6 +7824,8 @@ void AIPlayer::wingSorties()
 		    cash > (saving ? 2450u : 1000u))
 		{
 			const Bool wantStealth = gla && tunnelArmy && fighters >= 4 && stealth + queuedStealth < (fighters >= 11 ? 2 : 1);
+			if (TheGlobalData->m_aiTrace && wantStealth)
+				printf("GX_STEALTH %u %d %d\n", now, m_player->getPlayerIndex(), fighters);
 			if (!wantStealth || !queueRushUnit("JetStealthFighter"))
 				queueRushUnit("JetRaptor");
 		}
@@ -7862,6 +7874,8 @@ void AIPlayer::wingSorties()
 				}
 				id = INVALID_ID;
 			}
+			if (TheGlobalData->m_aiTrace)
+				printf("GX_ROUTE %u %d %d %d\n", now, m_player->getPlayerIndex(), int(m_routeTarget), int(!cancel));
 			m_routeTarget = INVALID_ID;
 		}
 	}
@@ -7891,6 +7905,8 @@ void AIPlayer::wingSorties()
 			if (!formation && wingDist(gun, *field->getPosition()) > sqr(510.0f) &&
 			    wingDist(gun, *jet->getPosition()) > sqr(390.0f))
 				continue;
+			if (TheGlobalData->m_aiTrace)
+				printf("GX_ABORT %u %d %d %d %d\n", now, m_player->getPlayerIndex(), int(jet->getID()), int(field->getID()), int(aa[j]->getID()));
 			ai->aiEnter(TheGameLogic->findObjectByID(jet->getProducerID()), CMD_FROM_AI);
 			if (field->isKindOf(KINDOF_FS_AIRFIELD))
 			{
@@ -8296,6 +8312,15 @@ void AIPlayer::wingSorties()
 		flight[0]->getAI()->aiAttackObject(best, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
 	if (tactics && required == 4)
 		m_lastRaid = now;
+	if (TheGlobalData->m_aiTrace)
+	{
+		Int supporting = 0;
+		for (Int j = 0; j < engaged; ++j)
+			if (groundTargets[j] == best->getID())
+				++supporting;
+		printf("GX_ORDER %u %d %d %s %d %d\n", now, m_player->getPlayerIndex(), int(best->getID()),
+		       best->getTemplate()->getName().str(), required, supporting);
+	}
 	// Give both aircraft time to adopt the order before another target sweep.
 	m_wingNext = now + (TheGameLogic->usesWingRoutes() && required <= 2 ? second * 3 / 5 : coordinated ? (required == 4 ? 8 * second : 2 * second) :
 	                    support && (required == 2 || ready >= 4) ? second / 2 : (isRushAI() ? second : 2 * second));
@@ -8361,6 +8386,8 @@ void AIPlayer::fireSneakAttack(SpecialPowerModuleInterface *power)
 	    !m_player->computeSuperweaponTarget(sneakAttack, &location, enemy->getPlayerIndex(), max(50.0f, sneakAttack->getRadiusCursorRadius())) ||
 	    !m_player->calcClosestConstructionZoneLocation(exitType, &location) || location.lengthSqr() <= 0.0f)
 		return;
+	if (TheGlobalData->m_aiTrace)
+		printf("GX_SNEAK_FIRE %u %d %d\n", TheGameLogic->getFrame(), m_player->getPlayerIndex(), m_player->getTunnelSystem()->getContainCount());
 	power->doSpecialPowerAtLocation(&location, INVALID_ANGLE, COMMAND_FIRED_BY_SCRIPT);
 	// Keep the load for the new exit instead of the old raid.
 	m_sneakOrders = TheGameLogic->getFrame() + 15 * LOGICFRAMES_PER_SECOND;
@@ -8462,7 +8489,11 @@ void AIPlayer::raidFromTunnel(const Object *front, const ThingTemplate *tunnelTy
 		if (o->isKindOf(KINDOF_DOZER))
 		{
 			if (!m_sneakWorkerDug && tunnelType && d < sqr(320.0f))
+			{
 				m_sneakWorkerDug = digTunnelNear(o, tunnelType, *o->getPosition());
+				if (TheGlobalData->m_aiTrace)
+					printf("GX_SNEAK_DIG %u %d %d\n", TheGameLogic->getFrame(), m_player->getPlayerIndex(), int(m_sneakWorkerDug));
+			}
 			continue;
 		}
 		if (!o->isKindOf(KINDOF_CAN_ATTACK) || !o->getAI()->isIdle() || d > sqr(600.0f))
@@ -8487,6 +8518,9 @@ void AIPlayer::raidFromTunnel(const Object *front, const ThingTemplate *tunnelTy
 				continue;
 		}
 		++assigned[best];
+		if (TheGlobalData->m_aiTrace)
+			printf("GX_RAID %u %d %d %d %d %s\n", TheGameLogic->getFrame(), m_player->getPlayerIndex(), int(o->getID()),
+			       int(targets[best]->getID()), rank[best], targets[best]->getTemplate()->getName().str());
 		if (rank[best] > 1)
 			o->getAI()->aiAttackObject(targets[best], NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
 		else
@@ -8541,6 +8575,8 @@ void AIPlayer::prepareSneakAttack()
 		m_sneakWave = now;
 		m_sneakWorkerDug = FALSE;
 		m_sneakLoadStart = 0;
+		if (TheGlobalData->m_aiTrace)
+			printf("GX_SNEAK_EXIT %u %d %d\n", now, m_player->getPlayerIndex(), tunnels->getContainCount());
 		exit->getContain()->orderAllPassengersToExit(CMD_FROM_AI, FALSE);
 		m_strategy = "Sneak attack";
 		return;
@@ -8601,6 +8637,8 @@ void AIPlayer::prepareSneakAttack()
 		{
 			if (loaded >= 4 || (loaded && now >= m_sneakWave + 20 * second))
 			{
+				if (TheGlobalData->m_aiTrace)
+					printf("GX_SNEAK_WAVE %u %d %d\n", now, m_player->getPlayerIndex(), loaded);
 				front->getContain()->orderAllPassengersToExit(CMD_FROM_AI, FALSE);
 				m_sneakWave = now;
 			}
@@ -8756,7 +8794,11 @@ void AIPlayer::captureOil()
 			continue;
 		SpecialPowerModuleInterface *capture = capturer->findSpecialPowerModuleInterface(SPECIAL_INFANTRY_CAPTURE_BUILDING);
 		if (capture && capture->getPercentReady() >= 1.0f && TheActionManager->canCaptureBuilding(capturer, targets[t], CMD_FROM_AI))
+		{
+			if (TheGlobalData->m_aiTrace)
+				printf("GX_OIL_CAPTURE %u %d %d\n", now, m_player->getPlayerIndex(), int(targets[t]->getID()));
 			capture->doSpecialPowerAtObject(targets[t], 0);
+		}
 		else if (wingDist(*capturer->getPosition(), *targets[t]->getPosition()) > sqr(150.0f))
 			ai->aiMoveToObject(targets[t], CMD_FROM_AI);
 	}
@@ -8811,7 +8853,11 @@ void AIPlayer::digOilTunnels()
 			    TheBuildAssistant->canMakeUnit(worker, structure) == CANMAKE_OK)
 			{
 				if (digTunnelNear(worker, structure, pos))
+				{
+					if (TheGlobalData->m_aiTrace)
+						printf("GX_OIL_TUNNEL %u %d %d\n", TheGameLogic->getFrame(), m_player->getPlayerIndex(), int(o->getID()));
 					m_strategy = "Tunnel at oil";
+				}
 				return;
 			}
 		}

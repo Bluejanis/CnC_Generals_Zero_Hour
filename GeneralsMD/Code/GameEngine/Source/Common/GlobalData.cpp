@@ -1070,6 +1070,7 @@ GlobalData::GlobalData()
 
 	m_syncTestFrames = 0;
 	m_syncTestSaveFrame = 0;
+	m_aiTrace = FALSE;
 
 	for (i = LEVEL_FIRST; i <= LEVEL_LAST; ++i)
 		m_healthBonus[i] = 1.0f;

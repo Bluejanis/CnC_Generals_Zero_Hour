@@ -4768,6 +4768,15 @@ void Object::onDie( DamageInfo *damageInfo )
 	m_hasDiedAlready = true;
 #endif
 
+	if (TheGlobalData->m_aiTrace && getControllingPlayer() && (isKindOf(KINDOF_STRUCTURE) || isKindOf(KINDOF_INFANTRY) ||
+	    isKindOf(KINDOF_VEHICLE) || isKindOf(KINDOF_AIRCRAFT)))
+	{
+		const Object *killer = TheGameLogic->findObjectByID(damageInfo->in.m_sourceID);
+		const Player *killerOwner = killer ? killer->getControllingPlayer() : nullptr;
+		printf("GX_DEATH %u %d %d %d %d %s\n", TheGameLogic->getFrame(), getControllingPlayer()->getPlayerIndex(),
+		       int(getID()), int(damageInfo->in.m_sourceID), killerOwner ? killerOwner->getPlayerIndex() : -1,
+		       getTemplate()->getName().str());
+	}
 	Bool selfInflicted = (damageInfo->in.m_sourceID == getID());
 
 	// FIRST, call our die modules.
