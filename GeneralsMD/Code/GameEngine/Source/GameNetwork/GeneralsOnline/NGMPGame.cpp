@@ -276,6 +276,7 @@ void NGMPGame::UpdateSlotsFromCurrentLobby()
 			}
 		}
 	}
+	restoreRematchSettings();
 	updateMapAvailability();
 }
 
@@ -440,7 +441,7 @@ Bool NGMPGame::updateLobbyMessages()
 	constexpr Int teamOffset = 13;
 	constexpr Int profileOffset = teamOffset + MAX_SLOTS * aiStride;
 	uint8_t rules[profileOffset + 2] = { static_cast<uint8_t>(minutes) };
-	rules[profileOffset] = 169;
+	rules[profileOffset] = 170;
 	rules[profileOffset + 1] = LOGICFRAMES_PER_SECOND;
 	std::memcpy(rules + teamOffset, teams.data(), teams.size());
 	for (Int i = 0; i < 4; ++i)
@@ -697,8 +698,40 @@ AsciiString NGMPGame::generateLadderGameResultsPacket(void)
 	return AsciiString();
 }
 
+void NGMPGame::restoreRematchSettings()
+{
+	if (m_rematchLobby < 0 || m_lobbyRulesLobbyID < 0 || getMap().isEmpty())
+		return;
+	if (m_rematchLobby != m_lobbyRulesLobbyID || m_rematchOwner != m_hostUserID ||
+	    !amIHost() || m_rematchMap.compareNoCase(getMap()) != 0 || MultiplayerSave::hasSelectedSave(*this))
+	{
+		m_rematchLobby = -1;
+		return;
+	}
+
+	// Wait for all computer slots. Never restore over a human, a replacement
+	// AI or a partially delivered roster. Broadcast as a fresh host revision.
+	Bool changed = FALSE;
+	if (!applyAISettings(m_rematchSettings.data(), changed))
+		return;
+	m_rematchLobby = -1;
+	if (changed)
+	{
+		m_lobbyRulesAcknowledgements.clear();
+		m_lastAISettings = {};
+	}
+}
+
 void NGMPGame::launchGame(void)
 {
+	m_rematchLobby = -1;
+	if (amIHost() && !MultiplayerSave::hasSelectedSave(*this))
+	{
+		m_rematchLobby = m_lobbyRulesLobbyID;
+		m_rematchOwner = m_hostUserID;
+		m_rematchMap = getMap();
+		m_rematchSettings = getAISettings();
+	}
 	setGameInProgress(TRUE);
 
 	if (TheNetwork != NULL) {

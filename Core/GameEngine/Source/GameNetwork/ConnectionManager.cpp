@@ -351,6 +351,7 @@ void ConnectionManager::init()
  */
 void ConnectionManager::reset()
 {
+	m_pauseFrame = m_pauseRevision = 0;
 //	if (m_transport == nullptr) {
 //		m_transport = new Transport;
 //	}
@@ -750,8 +751,36 @@ void ConnectionManager::processDisconnectChat(NetDisconnectChatCommandMsg *msg)
 	TheDisconnectMenu->showChat(unitext); // <-- need to implement this
 }
 
+// Reuse the reliable, immediate channel. A normal recipient mask never
+// has this signature. A resume must be deliverable while simulation is stopped.
+static constexpr UnsignedInt pauseTag = 0x47580000u;
+
+void ConnectionManager::toggleMatchPause(UnsignedInt frame)
+{
+	if (m_localSlot != 0)
+	{
+		if (TheInGameUI)
+			TheInGameUI->message(L"Only the host can pause or resume.");
+		return;
+	}
+	sendChat(UnicodeString(L"GX pause"), pauseTag | (m_pauseRevision + 1), frame);
+}
+
 void ConnectionManager::processChat(NetChatCommandMsg *msg)
 {
+	const UnsignedInt mask = msg->getPlayerMask();
+	if ((mask & 0xffff0000u) == pauseTag)
+	{
+		const UnsignedInt revision = mask & 0xffffu;
+		if (msg->getPlayerID() == 0 && revision > m_pauseRevision)
+		{
+			m_pauseRevision = revision;
+			m_pauseFrame = (revision & 1) ? msg->getExecutionFrame() : 0;
+			if (TheInGameUI)
+				TheInGameUI->message(m_pauseFrame ? L"Match paused by host (Shift+P to resume, 2 minute limit)" : L"Match resumed");
+		}
+		return;
+	}
 	UnicodeString unitext;
 	UnicodeString name;
 	const UnsignedInt playerID = msg->getPlayerID();
