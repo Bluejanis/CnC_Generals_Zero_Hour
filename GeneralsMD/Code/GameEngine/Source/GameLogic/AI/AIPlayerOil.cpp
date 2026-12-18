@@ -113,7 +113,7 @@ void AIPlayer::captureOil()
 			}
 		}
 	}
-	if (ready < count && now >= m_oilRecruited + 15 * LOGICFRAMES_PER_SECOND)
+	if (ready < count && now >= m_oilRecruited + 5 * LOGICFRAMES_PER_SECOND)
 	{
 		const Bool canBuildUnits = m_player->getCanBuildUnits();
 		m_player->setCanBuildUnits(true);
@@ -123,14 +123,13 @@ void AIPlayer::captureOil()
 			m_oilRecruited = now;
 		m_player->setCanBuildUnits(canBuildUnits);
 	}
-	if (!count || !ready)
-		return;
-
+	// Research capturing while the first capturers walk out, not after they arrive.
 	static const AsciiString captureUpgradeName("Upgrade_InfantryCaptureBuilding");
 	const UpgradeTemplate *captureUpgrade = TheUpgradeCenter->findUpgrade(captureUpgradeName);
-	SpecialPowerModuleInterface *power = capturers[0]->findSpecialPowerModuleInterface(SPECIAL_INFANTRY_CAPTURE_BUILDING);
-	if (power && captureUpgrade && power->getPercentReady() < 1.0f && !m_player->hasUpgradeComplete(captureUpgrade))
+	if (count && captureUpgrade && !m_player->hasUpgradeComplete(captureUpgrade))
 		buildUpgrade(captureUpgradeName);
+	if (!count || !ready)
+		return;
 
 	// Each derrick, nearest first, takes the nearest capturer still without a derrick.
 	Bool busy[maxOilCapturers] = {};
