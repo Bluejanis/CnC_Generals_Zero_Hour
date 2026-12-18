@@ -4191,13 +4191,14 @@ void AIPlayer::crc( Xfer *xfer )
 	* 2: added m_teamSeconds delay.
 	* 3: Added m_curWarehouseID.
 	* 1: Reset back to 1 with major save file changes.
+	* 5: Added the Hostile Dawn wing, Raptor volleys, Sneak Attack raid and oil capture.
 */
 // ------------------------------------------------------------------------------------------------
 void AIPlayer::xfer( Xfer *xfer )
 {
 
 	// version
-	XferVersion currentVersion = 4;
+	XferVersion currentVersion = 5;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -4392,6 +4393,56 @@ void AIPlayer::xfer( Xfer *xfer )
 	}
 	if (version >= 4)
 		xfer->xferBool(&m_isRushAI);
+	if (version >= 5)
+	{
+		xfer->xferObjectID(&m_sneakExit);
+		xfer->xferUnsignedInt(&m_sneakOrders);
+		xfer->xferUnsignedInt(&m_sneakLoadStart);
+		xfer->xferBool(&m_sneakWorkerDug);
+		xfer->xferCoord3D(&m_sneakFront);
+		xfer->xferUnsignedInt(&m_sneakWave);
+		for (ObjectID &capturer : m_oilCapturers)
+			xfer->xferObjectID(&capturer);
+		xfer->xferUnsignedInt(&m_oilRecruited);
+		xfer->xferUnsignedInt(&m_tunnelUseSeen);
+
+		Int role = m_wingRole;
+		xfer->xferInt(&role);
+		m_wingRole = static_cast<WingRole>(role);
+		xfer->xferObjectID(&m_wingBomber);
+		xfer->xferObjectID(&m_wingScanTarget);
+		xfer->xferCoord3D(&m_wingScanPos);
+		xfer->xferUnsignedInt(&m_wingScanUntil);
+		xfer->xferUnsignedInt(&m_wingReserveUntil);
+		xfer->xferObjectID(&m_openRunway);
+		xfer->xferUnsignedInt(&m_runwaySeen);
+		xfer->xferUnsignedInt(&m_lastRaid);
+		xfer->xferObjectID(&m_wingPartner);
+		xfer->xferObjectID(&m_wingTarget);
+		xfer->xferUnsignedInt(&m_wingLaunch);
+		xfer->xferCoord3D(&m_wingPocket);
+		xfer->xferCoord3D(&m_wingOil);
+		xfer->xferUnsignedInt(&m_wingNext);
+		xfer->xferObjectID(&m_wingTunnel);
+		xfer->xferUnsignedInt(&m_wingImpact);
+		xfer->xferInt(&m_volleySize);
+		xfer->xferUnsignedInt(&m_volleyEnd);
+		for (RaptorPair &pair : m_volley)
+		{
+			xfer->xferObjectID(&pair.jet[0]);
+			xfer->xferObjectID(&pair.jet[1]);
+			xfer->xferObjectID(&pair.target);
+			xfer->xferUnsignedInt(&pair.launch);
+		}
+		xfer->xferObjectID(&m_routeTarget);
+		xfer->xferObjectID(&m_routeJet[0]);
+		xfer->xferObjectID(&m_routeJet[1]);
+		xfer->xferCoord3D(&m_routeTurn);
+		xfer->xferUnsignedInt(&m_routeDeadline);
+		for (ObjectID &guard : m_wingGuard)
+			xfer->xferObjectID(&guard);
+		xfer->xferUnsignedInt(&m_nextBunkerOrder);
+	}
 
 }
 
