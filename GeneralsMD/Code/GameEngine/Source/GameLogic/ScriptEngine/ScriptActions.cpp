@@ -4247,6 +4247,9 @@ void ScriptActions::doSkirmishFireSpecialPowerAtMostCost( const AsciiString &pla
 	if (power->getSpecialPowerType() == SPECIAL_SPY_SATELLITE && pPlayer->getComputerController() &&
 		pPlayer->getComputerController()->reservesSatellite(TheGameLogic->getFrame()))
 		return;
+	if (power->getSpecialPowerType() == SPECIAL_SNEAK_ATTACK && pPlayer->getComputerController() &&
+		pPlayer->getComputerController()->holdsSneakAttack())
+		return;
 
 	for (it = pPlayer->getPlayerTeams()->begin(); it != pPlayer->getPlayerTeams()->end(); ++it)
 	{

@@ -193,6 +193,7 @@ public:
 	GameDifficulty getAIDifficulty() const;
 	void setAIDifficulty(GameDifficulty difficulty) {m_difficulty = difficulty;}
 	const char *getStrategy() const { return m_strategy; }
+	Bool holdsSneakAttack() const { return m_sneakLoading; }
 	Bool reservesSatellite(UnsignedInt frame) const { return isWingPocket() && (frame < m_wingReserveUntil || frame < m_wingScanUntil); }
 	Bool isWingPocket() const { return m_wingRole == WingPocket; }
 	Bool isRushAI() const { return m_isRushAI; }
@@ -294,7 +295,14 @@ protected:
 	void trainCounters();
 	void doRushOpening();
 	void updateWing();
+	void prepareSneakAttack();
+	void digTunnelNear(Object *worker, const ThingTemplate *tunnel);
 	Bool findMassStrikeTarget(Coord3D *retPos, Real weaponRadius);
+	ObjectID m_sneakExit = INVALID_ID;
+	UnsignedInt m_sneakOrders = 0;
+	UnsignedInt m_sneakLoadStart = 0;
+	Bool m_sneakLoading = FALSE;
+	Bool m_sneakWorkerDug = FALSE;
 	void assignWing();
 	void wingSorties();
 	void wingFlank();

@@ -36,6 +36,7 @@
 #include "Common/PerfTimer.h"
 #include "Common/Player.h"
 #include "Common/SpecialPower.h"
+#include "Common/TunnelTracker.h"
 #include "Common/Team.h"
 #include "Common/ThingFactory.h"
 #include "Common/PlayerList.h"
@@ -3894,6 +3895,10 @@ void AIPlayer::update()
 		doCapture();
 		doHijack();
 	}
+
+	if (TheGameLogic->followsAIRules(AI_RULES_MASS_STRIKES) && m_baseCenterSet &&
+	    TheGameLogic->getFrame() % LOGICFRAMES_PER_SECOND == 0)
+		prepareSneakAttack();
 }
 
 //----------------------------------------------------------------------------------------------------------
@@ -8242,6 +8247,184 @@ void AIPlayer::wingSorties()
 	m_wingNext = now + (TheGameLogic->usesWingRoutes() && required <= 2 ? second * 3 / 5 : coordinated ? (required == 4 ? 8 * second : 2 * second) :
 	                    support && (required == 2 || ready >= 4) ? second / 2 : (isRushAI() ? second : 2 * second));
 	m_strategy = "Raptor strike";
+}
+
+static Bool isSneakAttackTunnel(const Object *obj)
+{
+	return strstr(obj->getTemplate()->getName().str(), "SneakAttack") != nullptr;
+}
+
+static Object *nearestEnemyStructure(const Player *player, const Coord3D &pos, Real range)
+{
+	Object *nearest = nullptr;
+	Real nearestDistance = sqr(range);
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+	{
+		if (!o->isKindOf(KINDOF_STRUCTURE) || o->isEffectivelyDead() || player->getRelationship(o->getTeam()) != ENEMIES ||
+		    !maverickKnowsAbout(o, player->getPlayerIndex()))
+			continue;
+		const Real distance = wingDist(*o->getPosition(), pos);
+		if (distance < nearestDistance)
+		{
+			nearest = o;
+			nearestDistance = distance;
+		}
+	}
+	return nearest;
+}
+
+void AIPlayer::digTunnelNear(Object *worker, const ThingTemplate *tunnel)
+{
+	if (m_player->getMoney()->countMoney() < tunnel->calcCostToBuild(m_player))
+		return;
+	const Real angle = tunnel->getPlacementViewAngle();
+	for (Real distance = 60.0f; distance <= 240.0f; distance += 30.0f)
+	{
+		for (Int step = 0; step < 8; ++step)
+		{
+			Coord3D pos = *worker->getPosition();
+			pos.x += distance * Cos(step * PI / 4);
+			pos.y += distance * Sin(step * PI / 4);
+			pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+			if (TheBuildAssistant->isLocationLegalToBuild(&pos, tunnel, angle,
+			        BuildAssistant::CLEAR_PATH | BuildAssistant::TERRAIN_RESTRICTIONS | BuildAssistant::NO_OBJECT_OVERLAP,
+			        worker, m_player) != LBC_OK)
+				continue;
+			TheTerrainVisual->removeAllBibs();
+			TheBuildAssistant->buildObjectNow(worker, tunnel, &pos, angle, m_player);
+			return;
+		}
+	}
+	TheTerrainVisual->removeAllBibs();
+}
+
+// Fill the tunnels before the Sneak Attack opens, then empty them at the new exit at once.
+void AIPlayer::prepareSneakAttack()
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const UnsignedInt second = LOGICFRAMES_PER_SECOND;
+	TunnelTracker *tunnels = m_player->getTunnelSystem();
+	m_sneakLoading = FALSE;
+	if (!tunnels)
+		return;
+
+	Bool ready = FALSE;
+	Object *entrance = nullptr, *exit = nullptr;
+	const ThingTemplate *tunnelType = nullptr;
+	Int workers = 0;
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+	{
+		if (o->getControllingPlayer() != m_player || !wingFinished(o))
+			continue;
+		if (o->isKindOf(KINDOF_DOZER))
+			++workers;
+		const SpecialPowerModuleInterface *power = o->findSpecialPowerModuleInterface(SPECIAL_SNEAK_ATTACK);
+		ready |= power && power->isReady();
+		if (!o->isKindOf(KINDOF_STRUCTURE) || !o->getContain() || !o->getContain()->isTunnelContain())
+			continue;
+		if (isSneakAttackTunnel(o))
+		{
+			if (o->getID() > m_sneakExit)
+				exit = o;
+		}
+		else
+		{
+			tunnelType = o->getTemplate();
+			if (!entrance || wingDist(*o->getPosition(), m_baseCenter) < wingDist(*entrance->getPosition(), m_baseCenter))
+				entrance = o;
+		}
+	}
+
+	if (exit)
+	{
+		m_sneakExit = exit->getID();
+		m_sneakOrders = now + 3 * second;
+		m_sneakWorkerDug = FALSE;
+		m_sneakLoadStart = 0;
+		exit->getContain()->orderAllPassengersToExit(CMD_FROM_AI, FALSE);
+		m_strategy = "Sneak attack";
+		return;
+	}
+	Object *sneak = TheGameLogic->findObjectByID(m_sneakExit);
+	if (sneak && now >= m_sneakOrders && now < m_sneakOrders + 9 * second)
+	{
+		Object *target = nearestEnemyStructure(m_player, *sneak->getPosition(), 1400.0f);
+		for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+		{
+			if (o->getControllingPlayer() != m_player || o->isEffectivelyDead() || o->isContained() || !o->getAI() ||
+			    !o->getAI()->isIdle() || wingDist(*o->getPosition(), *sneak->getPosition()) > sqr(320.0f))
+				continue;
+			if (o->isKindOf(KINDOF_DOZER))
+			{
+				if (!m_sneakWorkerDug && tunnelType)
+				{
+					digTunnelNear(o, tunnelType);
+					m_sneakWorkerDug = TRUE;
+				}
+			}
+			else if (target && o->isKindOf(KINDOF_CAN_ATTACK) && !o->isKindOf(KINDOF_STRUCTURE))
+				o->getAI()->aiAttackMoveToPosition(target->getPosition(), NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+		}
+		return;
+	}
+
+	if (!ready || !entrance)
+	{
+		m_sneakLoadStart = 0;
+		return;
+	}
+	if (!m_sneakLoadStart)
+		m_sneakLoadStart = now;
+	const Int capacity = tunnels->getContainMax();
+	Int loaded = tunnels->getContainCount();
+	const UnsignedInt waited = now - m_sneakLoadStart;
+	if (loaded >= capacity || waited > 120 * second || (waited > 60 * second && loaded * 2 >= capacity))
+		return;
+	m_sneakLoading = TRUE;
+
+	Bool hasWorker = FALSE;
+	for (const Object *passenger : *tunnels->getContainedItemsList())
+		hasWorker |= passenger->isKindOf(KINDOF_DOZER);
+	Object *units[64];
+	Int count = 0;
+	Object *worker = nullptr;
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+	{
+		if (o->getControllingPlayer() != m_player || o->isEffectivelyDead() || o->isContained() || !o->getAI())
+			continue;
+		const Object *destination = o->getAI()->getEnterTarget();
+		if (destination && destination->getContain() && destination->getContain()->isTunnelContain())
+		{
+			++loaded;
+			hasWorker |= o->isKindOf(KINDOF_DOZER);
+			continue;
+		}
+		if (!o->getAI()->isIdle() || !isInOwnBase(o->getPosition()) || !tunnels->isValidContainerFor(o, FALSE))
+			continue;
+		if (o->isKindOf(KINDOF_DOZER))
+		{
+			if (!worker)
+				worker = o;
+		}
+		else if (count < 64 && o->isKindOf(KINDOF_CAN_ATTACK) && !o->isKindOf(KINDOF_HARVESTER) &&
+		         !o->isKindOf(KINDOF_AIRCRAFT) && !o->isKindOf(KINDOF_STRUCTURE))
+		{
+			Int at = count++;
+			const Int cost = o->getTemplate()->calcCostToBuild(m_player);
+			for (; at > 0 && units[at - 1]->getTemplate()->calcCostToBuild(m_player) < cost; --at)
+				units[at] = units[at - 1];
+			units[at] = o;
+		}
+	}
+	if (worker && !hasWorker && workers >= 3 && loaded < capacity && tunnelType &&
+	    m_player->getMoney()->countMoney() >= tunnelType->calcCostToBuild(m_player))
+	{
+		worker->getAI()->aiEnter(entrance, CMD_FROM_AI);
+		++loaded;
+	}
+	for (Int i = 0; i < count && loaded < capacity; ++i, ++loaded)
+		units[i]->getAI()->aiEnter(entrance, CMD_FROM_AI);
+	m_strategy = "Loading sneak attack";
 }
 
 void AIPlayer::updateWing()
