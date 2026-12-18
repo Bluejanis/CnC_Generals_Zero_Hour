@@ -8,11 +8,14 @@ All players need this release, otherwise matches with AI players go out of sync.
 - The online host keeps Rush and Maverick army, color, start and team selections when returning to the same lobby. A lobby refresh no longer switches the host back to an older map.
 - AI superweapons aim at the largest group of enemy units and buildings, across all opponents.
 - GLA AI fills its tunnels with its strongest units and a worker, then launches the Sneak Attack. They come out together at the new tunnel, and the worker digs another Tunnel Network there. While that tunnel stands and the fight goes well, more units follow through it. The raiders split up and go for aircraft on the ground and working supply units first.
-- GLA AI sends Rebels to the oil derricks on its side early and builds a Tunnel Network beside each derrick it holds.
+- GLA AI sends Rebels to the oil derricks on its side early and builds a Tunnel Network beside each derrick it holds. It starts the capture research as soon as it sees a free derrick and trains missing Rebels sooner.
+- GLA AI uses its tunnels as one network: when an outlying tunnel comes under attack, idle units at home travel through the network and the healthy ones come out there. Units healing inside stay. Stealth GLA AI prefers Quad Cannons.
 - Air Force AI builds ten Raptors before any Stealth Fighter, and Stealth Fighters only after seeing enemy units use tunnels. Against Stealth GLA it holds its Spy Satellite only while a Stealth Fighter with Bunker Busters is ready.
 - Saved games keep the AI's plans, such as a running Sneak Attack raid or Raptor strike.
 - On Hostile Dawn, King Raptors gather before strikes and fly around known anti-air. With four or more ready, pairs hit several Quad Cannons or Gattling Tanks at the same moment. Two Raptors attack an Emperor or Overlord, one an ordinary tank. The pocket skips barracks.
+- On other maps with at least three players per team, the Air Force AI adds the same Raptor wing from minute 10, once its base stands: up to twelve Raptors next to its ground army, with paired strikes on anti-air. Starting it earlier left the base open on Defcon 6.
 - Flanks keep mobile anti-air near the pocket entrance and spread the rest across the oil approaches. Surplus vehicles advance, and Tank Hunters can occupy nearby bunkers.
+- After a desync the game writes a report of about 66 MB to the Debug folder. Only the newest five are kept now.
 - Replays from 1.6.2 and later play back unchanged. Replays from 1.6.1 and older go out of sync.
 
 ## New in 1.6.3
