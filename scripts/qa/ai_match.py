@@ -8,12 +8,13 @@ make:    python scripts/qa/ai_match.py make human.rep ai.rep --frames 54000 [--m
          team; an observer seat (army -2) stays.
 run:     GeneralsXZH.exe -headless -aiTrace -assetPath <ZH> -replay <ai.rep> > match.log
 summary: python scripts/qa/ai_match.py summary match.log
-bench:   python scripts/qa/ai_match.py bench --exe <GeneralsXZH.exe> --asset-path <ZH> --out bench/1.6.5
-         [--baseline bench/1.6.4] [replays...]
+bench:   python scripts/qa/ai_match.py bench --exe <GeneralsXZH.exe> --asset-path <ZH> --out <dir>
+         [--baseline scripts/qa/bench/results/1.6.4] [--rules 172] [replays...]
          Plays the bench replays (default: scripts/qa/bench/*.rep) one after another and writes a
          summary per replay, with the change against the baseline run. One at a time: a loaded
          machine plays some matches differently. A replay plays by the AI rules in its header, so
          each one runs with --rules (default: the newest in AIRules.h).
+         Keep the .tsv of each release in bench/results/<version>; other PCs play the same matches.
 """
 import argparse
 import collections
