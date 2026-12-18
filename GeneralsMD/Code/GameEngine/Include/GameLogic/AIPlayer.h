@@ -298,6 +298,7 @@ protected:
 	void doRushOpening();
 	void updateWing();
 	void prepareSneakAttack();
+	void reinforceThroughTunnels();
 	Bool digTunnelNear(Object *worker, const ThingTemplate *tunnel, const Coord3D &center);
 	void fireSneakAttack(SpecialPowerModuleInterface *power);
 	Int armedValueNear(const Coord3D &pos, Real range, Bool own) const;

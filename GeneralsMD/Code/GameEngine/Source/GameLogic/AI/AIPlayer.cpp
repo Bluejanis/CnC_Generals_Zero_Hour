@@ -2078,6 +2078,8 @@ Bool AIPlayer::selectTeamToBuild()
 
 		const UnsignedInt now = TheGameLogic->getFrame();
 		const Bool earlyRushWindow = (now < (UnsignedInt)(240 * LOGICFRAMES_PER_SECOND));
+		// GeneralsX @feature Bluejanis 18/12/2026 Stealth GLA masses Quad Cannons: they hold air and infantry alike.
+		const Bool massQuads = TheGameLogic->followsAIRules(AI_RULES_MASS_STRIKES) && m_player->getSide() == "GLAStealthGeneral";
 		Int bestScore = -99999;
 		std::vector<TeamPrototype *> candArr;
 		std::vector<Int> candScores;
@@ -2124,6 +2126,8 @@ Bool AIPlayer::selectTeamToBuild()
 					score += 15;
 				if (maverickTemplateHasContain(ut))
 					score += 15;
+				if (massQuads && strstr(ut->getName().str(), "QuadCannon"))
+					score += 30 * units;
 				if (earlyRushWindow) {
 					if (ut->isKindOf(KINDOF_VEHICLE) && ut->isKindOf(KINDOF_CAN_ATTACK) && !ut->isKindOf(KINDOF_AIRCRAFT) &&
 						ut->calcCostToBuild(m_player) <= 1000)
@@ -3496,7 +3500,11 @@ void AIPlayer::update()
 
 	if (TheGameLogic->followsAIRules(AI_RULES_MASS_STRIKES) && m_baseCenterSet &&
 	    TheGameLogic->getFrame() % LOGICFRAMES_PER_SECOND == 0)
+	{
 		prepareSneakAttack();
+		if (isMaverickAI())
+			reinforceThroughTunnels();
+	}
 }
 
 //----------------------------------------------------------------------------------------------------------
