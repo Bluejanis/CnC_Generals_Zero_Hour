@@ -105,11 +105,14 @@ NGMPGame::~NGMPGame()
 	}
 }
 
-void NGMPGame::SyncWithLobby(LobbyEntry& lobby)
+void NGMPGame::notePostedMap(const AsciiString &map)
 {
-	if (isGameInProgress())
-		return;
+	m_postedMap = map;
+	m_postedMapExpiry = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+}
 
+void NGMPGame::applyLobbyMap(LobbyEntry& lobby)
+{
 	if (TheMapCache)
 	{
 		TheMapCache->updateCache();
@@ -147,6 +150,30 @@ void NGMPGame::SyncWithLobby(LobbyEntry& lobby)
 	else
 	{
 		setMap(lobby.map_path.c_str());
+	}
+}
+
+void NGMPGame::SyncWithLobby(LobbyEntry& lobby)
+{
+	if (isGameInProgress())
+		return;
+
+	const AsciiString lobbyMap = lobby.map_path.c_str();
+	if (m_postedMap.isNotEmpty() && (getMapBaseName(m_postedMap).compareNoCase(getMapBaseName(lobbyMap)) == 0 ||
+		std::chrono::steady_clock::now() > m_postedMapExpiry))
+	{
+		m_postedMap.clear();
+	}
+	// Until the service confirms the host's new map, a snapshot that still shows the old one is not a change.
+	if (m_postedMap.isEmpty() || !amIHost())
+	{
+		const AsciiString previousMap = getMap();
+		applyLobbyMap(lobby);
+		if (previousMap.compareNoCase(getMap()) != 0)
+		{
+			fprintf(stderr, "[NGMP] Lobby map changed from '%s' to '%s'\n", previousMap.str(), getMap().str());
+			fflush(stderr);
+		}
 	}
 
 	setSuperweaponRestriction(lobby.limit_superweapons);

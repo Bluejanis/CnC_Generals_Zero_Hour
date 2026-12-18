@@ -18,6 +18,7 @@
 #include <string>
 #include <vector>
 #include <queue>
+#include <atomic>
 #include <mutex>
 #include <condition_variable>
 #include <memory>
@@ -358,6 +359,8 @@ private:
     std::atomic<bool> m_shuttingDown{false};
 
     mutable std::mutex m_eventMutex;
+    std::atomic<uint64_t> m_lobbyDetailsRequested{0};
+    uint64_t m_lobbyDetailsApplied = 0;
     std::queue<NGMPEvent> m_eventQueue;
     std::queue<NGMPEvent> m_uiEventQueue;
 };

@@ -726,7 +726,8 @@ void NGMP_OnlineServicesManager::requestLobbyDetailsAsync(int64_t lobbyId) {
     int64_t targetId = (lobbyId >= 0) ? lobbyId : m_currentLobbyId;
     if (targetId < 0) return;
 
-    std::thread([this, targetId]() {
+    const uint64_t request = ++m_lobbyDetailsRequested;
+    std::thread([this, targetId, request]() {
         CURL* curl = curl_easy_init();
         if (!curl) return;
 
@@ -755,6 +756,17 @@ void NGMP_OnlineServicesManager::requestLobbyDetailsAsync(int64_t lobbyId) {
             try {
                 auto jsonRoot = json::parse(response.text);
                 auto lobbyIter = jsonRoot.contains("lobby") ? jsonRoot["lobby"] : (jsonRoot.contains("Lobby") ? jsonRoot["Lobby"] : jsonRoot);
+
+                // Each request runs on its own thread, so an older snapshot can arrive after a newer one.
+                {
+                    std::lock_guard<std::mutex> lock(m_eventMutex);
+                    if (request < m_lobbyDetailsApplied) {
+                        fprintf(stderr, "[NGMP] Ignoring stale details of lobby %lld\n", (long long)targetId);
+                        fflush(stderr);
+                        return;
+                    }
+                    m_lobbyDetailsApplied = request;
+                }
 
                 int64_t ownerId = lobbyIter.value("Owner", lobbyIter.value("owner", int64_t(-1)));
                 std::string mapName = lobbyIter.value("MapName", lobbyIter.value("map_name", ""));

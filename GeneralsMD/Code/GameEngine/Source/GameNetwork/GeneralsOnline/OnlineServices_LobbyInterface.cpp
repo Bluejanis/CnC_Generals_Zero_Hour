@@ -27,6 +27,8 @@ void NGMP_OnlineServices_LobbyInterface::SearchForLobbies(std::function<void()> 
 
 void NGMP_OnlineServices_LobbyInterface::UpdateCurrentLobby_Map(AsciiString strMap, AsciiString strMapPath, bool bIsOfficial, int newMaxPlayers)
 {
+	if (TheNGMPGame)
+		TheNGMPGame->notePostedMap(strMapPath);
 	NGMP_OnlineServicesManager::getInstance().updateLobbyMap(strMap.str(), strMapPath.str(), bIsOfficial, newMaxPlayers);
 }
 

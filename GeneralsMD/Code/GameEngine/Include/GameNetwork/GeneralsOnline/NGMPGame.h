@@ -102,6 +102,9 @@ private:
 	int64_t m_rematchLobby = -1;
 	int64_t m_rematchOwner = -1;
 	AsciiString m_rematchMap;
+	AsciiString m_postedMap;
+	std::chrono::steady_clock::time_point m_postedMapExpiry;
+	void applyLobbyMap(LobbyEntry& lobby);
 	AISettings getAISettings() const;
 	Bool applyAISettings(const uint8_t *teams, Bool &changed);
 	std::chrono::steady_clock::time_point m_nextLobbyRulesSend;
@@ -148,6 +151,7 @@ public:
 	std::chrono::system_clock::time_point GetStartTime() { return matchStartTime; }
 
 	void SyncWithLobby(LobbyEntry& lobby);
+	void notePostedMap(const AsciiString &map);
 	void UpdateSlotsFromCurrentLobby();
 
 	// Copies the selected map or save to the players that do not have it. The menu of the lobby calls this in every update.
