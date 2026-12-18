@@ -56,6 +56,8 @@
 #include "GameClient/GameWindowTransitions.h"
 #include "GameClient/DisconnectMenu.h"
 #include "GameLogic/ScriptEngine.h"
+#include "GameNetwork/GameInfo.h"
+#include "GameNetwork/NetworkInterface.h"
 
 
 
@@ -83,6 +85,43 @@ static NameKeyType buttonOptions = NAMEKEY_INVALID;
 static NameKeyType buttonSaveLoad = NAMEKEY_INVALID;
 
 extern SkirmishGameInfo *TheChallengeGameInfo;
+
+static NameKeyType pauseID = NAMEKEY_INVALID;
+static Bool pausedBeforeMenu = FALSE;
+
+static void setupPauseButton()
+{
+	// Share the Options row, retaining the artwork, parent and vertical
+	// coordinates of both retail and scaled layouts.
+	GameWindow *parent = buttonOptionsWin->winGetParent();
+	AsciiString name = "QuitMenu.wnd:ButtonPause";
+	pauseID = TheNameKeyGenerator->nameToKey(name);
+	GameWindow *button = TheWindowManager->winGetWindowFromId(parent, pauseID);
+	if (!button)
+	{
+		Int x, y, width, height;
+		buttonOptionsWin->winGetPosition(&x, &y);
+		buttonOptionsWin->winGetSize(&width, &height);
+		const Int half = (width - 4) / 2;
+		WinInstanceData data = *buttonOptionsWin->winGetInstanceData();
+		data.m_text = nullptr;
+		data.m_tooltip = nullptr;
+		data.m_videoBuffer = nullptr;
+		data.m_id = pauseID;
+		data.m_decoratedNameString = name;
+		data.m_textLabelString.clear();
+		data.m_tooltipString.clear();
+		button = TheWindowManager->gogoGadgetPushButton(parent, buttonOptionsWin->winGetStatus(),
+		    x + width - half, y, half, height, &data, buttonOptionsWin->winGetFont(), FALSE);
+		if (!button)
+			return;
+		buttonOptionsWin->winSetSize(half, height);
+	}
+	const Bool network = TheGameLogic->isInMultiplayerGame();
+	pausedBeforeMenu = network ? TheNetwork && TheNetwork->isMatchPaused() : TheGameLogic->isGamePaused();
+	button->winEnable(!network || (TheNetwork && TheGameInfo && TheGameInfo->getLocalSlotNum() == 0));
+	GadgetButtonSetText(button, UnicodeString(pausedBeforeMenu ? L"Resume" : L"Pause"));
+}
 
 static void initGadgetsFullQuit()
 {
@@ -389,6 +428,7 @@ void ToggleQuitMenu()
 				fullQuitMenuLayout= TheWindowManager->winCreateLayout( "Menus/QuitMenu.wnd" );
 			quitMenuLayout = fullQuitMenuLayout;
 			initGadgetsFullQuit();
+			setupPauseButton();
 			TheTransitionHandler->remove("QuitFull");
 			TheTransitionHandler->setGroup("QuitFull");
 		}
@@ -494,7 +534,16 @@ WindowMsgHandledType QuitMenuSystem( GameWindow *window, UnsignedInt msg,
 			GameWindow *control = (GameWindow *)mData1;
 			Int controlID = control->winGetWindowId();
 
-      if( controlID == buttonSaveLoad )
+      if (controlID == pauseID && quitMenuLayout == fullQuitMenuLayout)
+      {
+				const Bool network = TheGameLogic->isInMultiplayerGame();
+				ToggleQuitMenu();
+				if (network && TheNetwork)
+					TheNetwork->toggleMatchPause();
+				else if (!network && !pausedBeforeMenu)
+					TheGameLogic->setGamePaused(TRUE, FALSE, FALSE);
+			}
+			else if( controlID == buttonSaveLoad )
       {
 
 				//

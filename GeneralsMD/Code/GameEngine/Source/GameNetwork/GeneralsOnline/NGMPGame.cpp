@@ -441,7 +441,7 @@ Bool NGMPGame::updateLobbyMessages()
 	constexpr Int teamOffset = 13;
 	constexpr Int profileOffset = teamOffset + MAX_SLOTS * aiStride;
 	uint8_t rules[profileOffset + 2] = { static_cast<uint8_t>(minutes) };
-	rules[profileOffset] = 170;
+	rules[profileOffset] = 171;
 	rules[profileOffset + 1] = LOGICFRAMES_PER_SECOND;
 	std::memcpy(rules + teamOffset, teams.data(), teams.size());
 	for (Int i = 0; i < 4; ++i)

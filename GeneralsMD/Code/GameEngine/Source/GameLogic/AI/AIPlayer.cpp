@@ -2485,7 +2485,7 @@ void AIPlayer::buildBySupplies(Int minimumCash, const AsciiString& thingName, Bo
 	if (isOpening && tTemplate->isKindOf(KINDOF_FS_SUPPLY_CENTER)) {
 		const Int supplyCenters = m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_FS_SUPPLY_CENTER), KINDOFMASK_NONE);
 		if (hasPlannedSupplyCenter() || supplyCenters > 1 ||
-			(supplyCenters == 1 && m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_FS_BARRACKS), KINDOFMASK_NONE) == 0)) {
+			(supplyCenters == 1 && !(TheGameLogic->usesWingRoutes() && isWingPocket()) && m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_FS_BARRACKS), KINDOFMASK_NONE) == 0)) {
 			return;
 		}
 		ownBaseOnly = ownBaseOnly || supplyCenters == 1;
@@ -3700,6 +3700,21 @@ static Bool isRadarVan(const ThingTemplate *unit)
 
 // Include other Arms Dealers' queues so simultaneous team requests do not
 // produce several detectors before the first one appears.
+Bool AIPlayer::enoughWingAA(const ThingTemplate *unit) const
+{
+	if (!TheGameLogic->usesWingRoutes() || m_wingRole != WingFlank || !unit)
+		return FALSE;
+	const auto name = unit->getName();
+	if (!strstr(name.str(), "TankGattling") && !strstr(name.str(), "QuadCannon"))
+		return FALSE;
+	Int count = 0;
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+		if (o->getControllingPlayer() == m_player && !o->isEffectivelyDead() &&
+		    o->isKindOf(KINDOF_VEHICLE) && wingAA(o) && ++count >= 26)
+			return TRUE;
+	return FALSE;
+}
+
 Bool AIPlayer::preferGattling(const ThingTemplate *unit) const
 {
 	if (!unit || !TheGameLogic->usesWingFormation() || m_wingRole != WingFlank ||
@@ -4988,6 +5003,8 @@ Object *AIPlayer::findMaverickUnitFactory( const ThingTemplate *thing )
 
 Bool AIPlayer::queueMaverickDefaultTeamUnit( const ThingTemplate *tmpl, Bool isScout )
 {
+	if (enoughWingAA(tmpl))
+		return queueRushUnit(m_player->getSide().startsWith("GLA") ? "TankScorpion" : "TankBattleMaster");
 	if (preferGattling(tmpl))
 		return queueRushUnit("TankGattling");
 	if (hasRadarVanOrOrder(tmpl))
@@ -7151,7 +7168,7 @@ void AIPlayer::wingFlank()
 	}
 	// Keep most mobile AA between the contested derricks and the enemy.
 	// Each flank contributes just one vehicle to the pocket entrance.
-	const Int need = line ? min(wingPosts, count - count / 5) :
+	const Int need = line ? (TheGameLogic->usesWingRoutes() ? min(wingPosts, count) : min(12, count - count / 5)) :
 	    min(count, (support || threat) ? 4 : (isRushAI() ? 3 : 2));
 	const Coord3D screen = maverickComputeOffsetToward(m_wingPocket, m_baseCenter, 395.0f);
 	for (Int i = 0; i < need; ++i)
@@ -7167,7 +7184,9 @@ void AIPlayer::wingFlank()
 		{
 			const Bool entrance = i == 1;
 			const Bool east = m_wingOil.x > m_wingOil.y;
-			const Bool north = m_wingPocket.y > 1750.0f;
+			// The lower-coordinate pocket approaches the east oil from the left.
+			// Its opponents come down from y=3000. Transpose for the other lane.
+			const Bool north = TheGameLogic->usesWingRoutes() ? m_wingPocket.y < 1750.0f : m_wingPocket.y > 1750.0f;
 			const Int rank = i > 1 ? i - 1 : 0;
 			// Mirror the two approaches. Stagger adjacent vehicles to overlap
 			// their firing arcs without concentrating the whole line on one point.
@@ -7176,6 +7195,17 @@ void AIPlayer::wingFlank()
 			const Real x = north ? 2470.0f + along : 3500.0f - depth;
 			const Real y = north ? depth : 1030.0f - along;
 			goalPos = east ? Coord3D{x, y, 0} : Coord3D{y, x, 0};
+			if (rank >= 11)
+			{
+				// Reinforce the oil line in waves, then push up the lane with surplus AA.
+				const Real advance = 130.0f + 110.0f * ((rank - 11) / 6);
+				if (north)
+				{
+					goalPos = east ? Coord3D{x, y + advance, 0} : Coord3D{y + advance, x, 0};
+				}
+				else
+					goalPos = east ? Coord3D{x - advance, y, 0} : Coord3D{y, x - advance, 0};
+			}
 			if (entrance)
 			{
 				goalPos = maverickComputeOffsetToward(m_wingPocket, Coord3D{1750,1750,0}, 610.0f);
@@ -7212,7 +7242,9 @@ void AIPlayer::wingFlank()
 		else if (line && !priority)
 		{
 			const Real gap = wingDist(*unit->getPosition(), goalPos);
-			if (fresh || (gap > sqr(135.0f) && (!ai->isAttacking() || gap > sqr(365.0f))) || ai->isIdle())
+			if (TheGameLogic->usesWingRoutes() && gap > sqr(425.0f) && (fresh || ai->isIdle() || now % (8 * LOGICFRAMES_PER_SECOND) == 0))
+				ai->aiAttackMoveToPosition(&goalPos, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+			else if (fresh || (gap > sqr(135.0f) && (!ai->isAttacking() || gap > sqr(365.0f))) || ai->isIdle())
 				ai->aiGuardPosition(&goalPos, GUARDMODE_NORMAL, CMD_FROM_AI);
 		}
 		else if (!line && !priority && (!ai->isAttacking() || (support && i % 2 &&
@@ -7254,11 +7286,11 @@ static Bool wingRouteUnsafe(const Coord3D &from, const Coord3D &to, const Coord3
 	const Real dx = to.x - from.x, dy = to.y - from.y;
 	const Real range = max(1.0f, WWMath::Sqrtf(dx * dx + dy * dy));
 	const Real along = ((gun.x - from.x) * dx + (gun.y - from.y) * dy) / range;
-	const Real ratio = max(0.0f, min(range + 150.0f, along)) / range;
+	const Real ratio = max(0.0f, min(range + (TheGameLogic->usesWingRoutes() ? 85.0f : 150.0f), along)) / range;
 	Coord3D nearest = from;
 	nearest.x += ratio * dx;
 	nearest.y += ratio * dy;
-	return wingDist(nearest, gun) < sqr(365.0f);
+	return wingDist(nearest, gun) < sqr(TheGameLogic->usesWingRoutes() ? 245.0f : 365.0f);
 }
 
 void AIPlayer::wingSorties()
@@ -7438,6 +7470,8 @@ void AIPlayer::wingSorties()
 			}
 			continue;
 		}
+		if (m_routeTarget != INVALID_ID && (o->getID() == m_routeJet[0] || o->getID() == m_routeJet[1]))
+			continue;
 		if ((watching || m_wingTunnel != INVALID_ID) &&
 		    (o->getID() == m_wingBomber || o->getID() == m_wingGuard[0] || o->getID() == m_wingGuard[1]))
 			continue;
@@ -7494,6 +7528,55 @@ void AIPlayer::wingSorties()
 				queueRushUnit("JetRaptor");
 		}
 	}
+	// Reserve a single flight for a dogleg. Do not let patrol orders overwrite
+	// the move or send one member of a pair in before the other reaches the turn.
+	auto clearLeg = [&](const Coord3D &start, const Coord3D &end, const Object *victim) {
+		for (Int i = 0; i < guns; ++i)
+			if (aa[i] != victim && wingRouteUnsafe(start, end, *aa[i]->getPosition()))
+				return false;
+		return guns < 64;
+	};
+	if (m_routeTarget != INVALID_ID)
+	{
+		Object *target = TheGameLogic->findObjectByID(m_routeTarget);
+		Bool cancel = now >= m_routeDeadline || !target || target->isEffectivelyDead() || target->isContained() ||
+		    m_player->getRelationship(target->getTeam()) != ENEMIES || !maverickKnowsAbout(target, m_player->getPlayerIndex()) ||
+		    TheGameLogic->isNoRushProtected(target, m_player);
+		Bool together = TRUE;
+		for (auto id : m_routeJet)
+		{
+			if (id == INVALID_ID)
+				continue;
+			Object *jet = TheGameLogic->findObjectByID(id);
+			if (!wingFinished(jet) || jet->getControllingPlayer() != m_player || !jet->getAI())
+			{
+				cancel = TRUE;
+				break;
+			}
+			const Bool nearTurn = wingDist(*jet->getPosition(), m_routeTurn) < sqr(105.0f);
+			together &= nearTurn;
+			if (!cancel && !clearLeg(*jet->getPosition(), nearTurn ? *target->getPosition() : m_routeTurn, nearTurn ? target : nullptr))
+				cancel = TRUE;
+		}
+		if (cancel || together)
+		{
+			for (auto &id : m_routeJet)
+			{
+				Object *jet = TheGameLogic->findObjectByID(id);
+				if (wingFinished(jet) && jet->getControllingPlayer() == m_player && jet->getAI())
+				{
+					if (cancel)
+						jet->getAI()->aiMoveToPosition(&m_wingPocket, CMD_FROM_AI);
+					else
+						jet->getAI()->aiAttackObject(target, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+				}
+				id = INVALID_ID;
+			}
+			if (TheGlobalData->m_headless)
+				printf("GX_ROUTE %u %d %d %d\n", now, m_player->getPlayerIndex(), int(m_routeTarget), int(!cancel));
+			m_routeTarget = INVALID_ID;
+		}
+	}
 	// Visibility changes during the approach. Only use guns seen by this player,
 	// and wait for the complete scan so object iteration order cannot hide them.
 	for (Int i = 0; i < raidCount; ++i)
@@ -7503,6 +7586,14 @@ void AIPlayer::wingSorties()
 		const Object *field = ai->getCurrentVictim();
 		if (!field)
 			continue;
+		// An interceptor can acquire a retreating jet after launch. Never
+		// follow it back across the map through the opposing oil screen.
+		if (TheGameLogic->usesWingRoutes() && field->isKindOf(KINDOF_AIRCRAFT) &&
+		    field->isAirborneTarget() && wingDist(m_wingPocket, *field->getPosition()) > sqr(1150.0f))
+		{
+			ai->aiMoveToPosition(&m_wingPocket, CMD_FROM_AI);
+			continue;
+		}
 		for (Int j = 0; j < guns; ++j)
 		{
 			const Coord3D &gun = *aa[j]->getPosition();
@@ -7570,6 +7661,8 @@ void AIPlayer::wingSorties()
 			missions[missionCount++] = ally->getAI()->getCurrentVictim()->getID();
 	}
 
+	Coord3D turn = {};
+	Bool routed = FALSE;
 	Object *best = nullptr;
 	Real bestScore = 0;
 	Int required = 0;
@@ -7610,6 +7703,9 @@ void AIPlayer::wingSorties()
 		const Bool urgent = wingDist(pos, m_wingPocket) < sqr(840.0f);
 		// Do not chase passing jets and cargo flights across the map.
 		if (coordinated && aircraft && !urgent)
+			continue;
+		if (TheGameLogic->usesWingRoutes() && aircraft && strstr(o->getTemplate()->getName().str(), "JetRaptor") &&
+		    wingDist(pos, m_wingPocket) > sqr(450.0f))
 			continue;
 		if (support && aircraft && (!o->isKindOf(KINDOF_CAN_ATTACK) ||
 		    (!urgent && !strstr(o->getTemplate()->getName().str(), "Helix") &&
@@ -7692,7 +7788,27 @@ void AIPlayer::wingSorties()
 		                o->getShroudedStatus(m_player->getPlayerIndex()) > OBJECTSHROUD_PARTIAL_CLEAR ||
 		                !wingOilBlocked(m_player, o)))
 			continue;
-		if (formation && (danger || guns == 64 || assembled < need))
+		Coord3D candidate = {};
+		Bool bypass = FALSE;
+		if (TheGameLogic->usesWingRoutes() && danger && need <= 2 && !combo && !aircraft && !denyOil &&
+		    m_routeTarget == INVALID_ID && assembled >= need && guns < 64)
+		{
+			// Test both flanks of the direct course, shortest safe detour first.
+			const Real range = WWMath::Sqrtf(length);
+			const Real dx = (pos.x - m_wingPocket.x) / range, dy = (pos.y - m_wingPocket.y) / range;
+			for (Real lateral : {420.0f, -420.0f, 690.0f, -690.0f, 950.0f, -950.0f})
+			{
+				candidate = Coord3D{m_wingPocket.x + dx * range * 0.55f - dy * lateral,
+				                    m_wingPocket.y + dy * range * 0.55f + dx * lateral, 0};
+				if (candidate.x < 100 || candidate.y < 100 || candidate.x > 3400 || candidate.y > 3400 ||
+				    !clearLeg(m_wingPocket, candidate, nullptr) || !clearLeg(candidate, pos, o))
+					continue;
+				danger = 0;
+				bypass = TRUE;
+				break;
+			}
+		}
+		if (o->getID() == m_routeTarget || (formation && (danger || guns == 64 || assembled < need)))
 			continue;
 		const Bool suppress = !formation && support && antiAir && ready >= 4;
 		if (!urgent && danger > (suppress ? 4 : (isRushAI() ? 2 : 1)))
@@ -7716,6 +7832,8 @@ void AIPlayer::wingSorties()
 			continue;
 		best = o;
 		bestScore = score;
+		routed = bypass;
+		turn = candidate;
 		required = need;
 		bust = combo;
 	}
@@ -7731,7 +7849,7 @@ void AIPlayer::wingSorties()
 				continue;
 			Bool safe = TRUE;
 			for (Int j = 0; j < guns; ++j)
-				if (aa[j] != best && wingRouteUnsafe(*jet->getPosition(), *best->getPosition(), *aa[j]->getPosition()))
+				if ((routed || aa[j] != best) && wingRouteUnsafe(*jet->getPosition(), routed ? turn : *best->getPosition(), *aa[j]->getPosition()))
 					safe = FALSE;
 			if (safe)
 				flight[staged++] = jet;
@@ -7836,6 +7954,19 @@ void AIPlayer::wingSorties()
 		flight[1] = flight[secondJet];
 		ready = 2;
 	}
+	if (routed)
+	{
+		m_routeTurn = turn;
+		m_routeTarget = best->getID();
+		m_routeDeadline = now + 19 * second;
+		for (Int i = 0; i < required; ++i)
+		{
+			m_routeJet[i] = flight[i]->getID();
+			flight[i]->getAI()->aiMoveToPosition(&m_routeTurn, CMD_FROM_AI);
+		}
+		m_wingNext = now + second;
+		return;
+	}
 	if (coordinated && required == 4)
 	{
 		Int staged = 0;
@@ -7885,7 +8016,7 @@ void AIPlayer::wingSorties()
 		       best->getTemplate()->getName().str(), required, supporting);
 	}
 	// Give both aircraft time to adopt the order before another target sweep.
-	m_wingNext = now + (coordinated ? (required == 4 ? 8 * second : 2 * second) :
+	m_wingNext = now + (TheGameLogic->usesWingRoutes() && required <= 2 ? second * 3 / 5 : coordinated ? (required == 4 ? 8 * second : 2 * second) :
 	                    support && (required == 2 || ready >= 4) ? second / 2 : (isRushAI() ? second : 2 * second));
 	m_strategy = "Raptor strike";
 }

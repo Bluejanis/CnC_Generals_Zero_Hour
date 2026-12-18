@@ -221,6 +221,7 @@ public:
 	Bool isSavingForSupplyCenter();
 
 	Bool deferBaseDefense(const ThingTemplate *plan) const;
+	Bool enoughWingAA(const ThingTemplate *unit) const;
 	Bool preferGattling(const ThingTemplate *unit) const;
 	Bool wingGuardAssigned(ObjectID id) const;
 	Bool hasRadarVanOrOrder(const ThingTemplate *unit) const;
@@ -316,7 +317,11 @@ protected:
 	UnsignedInt m_wingNext = 0;
 	ObjectID m_wingTunnel = INVALID_ID;
 	UnsignedInt m_wingImpact = 0;
-	static constexpr Int wingPosts = 12;
+	static constexpr Int wingPosts = 32;
+	ObjectID m_routeTarget = INVALID_ID;
+	ObjectID m_routeJet[2] = {};
+	Coord3D m_routeTurn = {};
+	UnsignedInt m_routeDeadline = 0;
 	ObjectID m_wingGuard[wingPosts] = {};
 	UnsignedInt m_nextBunkerOrder = 0;
 	Bool rushHasKnownOpponent(const char *faction);

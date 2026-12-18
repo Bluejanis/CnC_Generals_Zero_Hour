@@ -178,6 +178,7 @@ public:
 
 	RecorderModeType getMode();												///< Returns the current operating mode.
 	Int getPlaybackSimulationRate() const { return m_playbackSimulationRate; }
+	Bool usesWingRoutes() const { return !isPlaybackMode() || m_routesReplay; }
 	Bool usesWingFormation() const { return !isPlaybackMode() || m_formationReplay; }
 	Bool usesWingTactics() const { return !isPlaybackMode() || m_tacticsReplay; }
 	Bool usesWingCoordination() const { return !isPlaybackMode() || m_coordinationReplay; }
@@ -245,6 +246,7 @@ protected:
 
 	ReplayGameInfo m_gameInfo;
 	Bool m_teamStrategyReplay = FALSE;
+	Bool m_routesReplay = FALSE;
 	Bool m_formationReplay = FALSE;
 	Bool m_tacticsReplay = FALSE;
 	Bool m_coordinationReplay = FALSE;

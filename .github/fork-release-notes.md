@@ -4,10 +4,10 @@ All players need this release, otherwise matches with AI players go out of sync.
 
 ## New in 1.6.4
 
-- Press **Shift+P** to pause or resume. In multiplayer the host controls the pause and play resumes automatically after two minutes. Use the same version on every computer.
+- Use **Pause/Break** or choose **Pause** or **Resume** beside Options in the in-game menu. In multiplayer the host controls the pause and play resumes automatically after two minutes. Use the same version on every computer.
 - The online host keeps Rush and Maverick army, color, start and team selections on return to the same lobby with the same map and AI roster.
-- On Hostile Dawn, King Raptors regroup before strikes, avoid known anti-aircraft fire and prioritize exposed armor. Two target an Emperor or Overlord. One handles an ordinary tank.
-- Flanks keep mobile anti-aircraft units near the pocket entrance and spread the rest across the oil approaches. Tank Hunters can occupy nearby bunkers. The pocket saves its Particle Cannon for strategic targets.
+- On Hostile Dawn, King Raptors regroup before strikes, avoid known anti-aircraft fire and prioritize exposed armor. Two target an Emperor or Overlord. One handles an ordinary tank. Jets can fly around defended approaches via a waypoint and cancel when a new gun appears. The pocket skips barracks.
+- Flanks keep mobile anti-aircraft units near the pocket entrance and spread the rest across the oil approaches. Surplus vehicles advance beyond the first line and production shifts away from excess anti-aircraft units. Tank Hunters can occupy nearby bunkers. The pocket saves its Particle Cannon for strategic targets.
 
 ## New in 1.6.3
 

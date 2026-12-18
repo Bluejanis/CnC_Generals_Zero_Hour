@@ -119,6 +119,7 @@ public:
 	virtual UnsignedInt getFrameRate() override { return m_frameRate; }
 	virtual UnsignedInt getPacketArrivalCushion() override;								///< Returns the smallest packet arrival cushion since this was last called.
 	void toggleMatchPause() override;
+	Bool isMatchPaused() const override { return m_conMgr && m_conMgr->pauseFrame() != 0; }
 	std::chrono::steady_clock::time_point m_pauseStart{};
 	virtual Bool isFrameDataReady() override;
 	virtual Bool isStalling() override;

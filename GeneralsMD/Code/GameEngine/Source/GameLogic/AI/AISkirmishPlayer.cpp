@@ -118,7 +118,7 @@ void AISkirmishPlayer::queueOpeningSupplyCenter()
 		return;
 
 	const Int supplyCenters = m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_FS_SUPPLY_CENTER), KINDOFMASK_NONE);
-	if (supplyCenters > 1 || (supplyCenters == 1 && m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_FS_BARRACKS), KINDOFMASK_NONE) == 0))
+	if (supplyCenters > 1 || (supplyCenters == 1 && !(TheGameLogic->usesWingRoutes() && isWingPocket()) && m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_FS_BARRACKS), KINDOFMASK_NONE) == 0))
 		return;
 
 	const ThingTemplate *supplyCenter = nullptr;
@@ -244,7 +244,7 @@ void AISkirmishPlayer::processBaseBuilding()
 			if (bldg) {
 				continue; // already built.
 			}
-			if ((isWingPocket() && curPlan->isKindOf(KINDOF_FS_WARFACTORY)) || deferBaseDefense(curPlan) || (limitRushFactories && curPlan->isKindOf(KINDOF_FS_WARFACTORY)))
+			if ((isWingPocket() && (curPlan->isKindOf(KINDOF_FS_WARFACTORY) || (TheGameLogic->usesWingRoutes() && curPlan->isKindOf(KINDOF_FS_BARRACKS)))) || deferBaseDefense(curPlan) || (limitRushFactories && curPlan->isKindOf(KINDOF_FS_WARFACTORY)))
 				continue;
 			if (curPlan->isKindOf(KINDOF_FS_BASE_DEFENSE) && !m_player->getSide().startsWith("GLA") &&
 			    !wingDefenseSite(*info->getLocation()))
@@ -387,6 +387,11 @@ void AISkirmishPlayer::onUnitProduced( Object *factory, Object *unit )
  */
 Bool AISkirmishPlayer::startTraining( WorkOrder *order, Bool busyOK, AsciiString teamName)
 {
+	if (enoughWingAA(order->m_thing))
+	{
+		order->m_numRequired = order->m_numCompleted;
+		return FALSE;
+	}
 	if (preferGattling(order->m_thing))
 	{
 		order->m_numRequired = order->m_numCompleted;

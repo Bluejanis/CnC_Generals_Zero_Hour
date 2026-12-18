@@ -190,6 +190,7 @@ enum KeyDefType CPP_11(: UnsignedByte)
 
 	KEY_CAPS 								= DIK_CAPSLOCK,
 	KEY_NUM 								= DIK_NUMLOCK,
+	KEY_PAUSE = 0xC5, // DirectInput Pause/Break scan code
 	KEY_SCROLL 							= DIK_SCROLL,
 	KEY_LCTRL 							= DIK_LCONTROL,
 	KEY_LALT 								= DIK_LALT,
