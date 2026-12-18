@@ -7639,6 +7639,11 @@ void AIPlayer::wingSorties()
 			{
 				gla |= o->getControllingPlayer()->getSide().startsWith("GLA");
 				stealthGla |= o->getControllingPlayer()->getSide() == "GLAStealthGeneral";
+				// Units seen heading into a tunnel, or a Sneak Attack exit, show that the tunnels hold an army.
+				const Object *entering = o->getAI() ? o->getAI()->getEnterTarget() : nullptr;
+				if ((entering && entering->getContain() && entering->getContain()->isTunnelContain()) ||
+				    strstr(o->getTemplate()->getName().str(), "SneakAttack"))
+					m_tunnelUseSeen = now;
 				if (guns < 64 && !o->isKindOf(KINDOF_AIRCRAFT) && o->isKindOf(KINDOF_CAN_ATTACK) &&
 				    maverickTemplateCanAttackAir(o->getTemplate()))
 					aa[guns++] = o;
@@ -7746,15 +7751,18 @@ void AIPlayer::wingSorties()
 			wingSupply();
 		gla = gla || rushHasKnownOpponent("GLA") || rushHasKnownOpponent("GLAStealthGeneral") ||
 		      rushHasKnownOpponent("GLAToxinGeneral") || rushHasKnownOpponent("GLADemolitionGeneral");
+		// Stealth Fighters only pay off against an army hidden in tunnels, and the Raptor wing comes first.
+		const Bool tunnelArmy = !TheGameLogic->followsAIRules(AI_RULES_MASS_STRIKES) ||
+		    (fighters >= 10 && m_tunnelUseSeen && now < m_tunnelUseSeen + 180 * second);
 		const auto bunker = TheUpgradeCenter->findUpgrade("Upgrade_AmericaBunkerBusters");
-		if (gla && fighters >= 4 && bunker && !m_player->hasUpgradeComplete(bunker) &&
+		if (gla && tunnelArmy && fighters >= 4 && bunker && !m_player->hasUpgradeComplete(bunker) &&
 		    !m_player->hasUpgradeInProduction(bunker) && cash >= 2000)
 			buildUpgrade("Upgrade_AmericaBunkerBusters");
 		const Int limit = saving ? (isRushAI() ? 8 : 6) : fields * 4;
 		if (!orphaned && fighters + stealth + queued + queuedStealth < min(fields * 4, limit) &&
 		    cash > (saving ? 2450u : 1000u))
 		{
-			const Bool wantStealth = gla && fighters >= 4 && stealth + queuedStealth < (fighters >= 11 ? 2 : 1);
+			const Bool wantStealth = gla && tunnelArmy && fighters >= 4 && stealth + queuedStealth < (fighters >= 11 ? 2 : 1);
 			if (!wantStealth || !queueRushUnit("JetStealthFighter"))
 				queueRushUnit("JetRaptor");
 		}

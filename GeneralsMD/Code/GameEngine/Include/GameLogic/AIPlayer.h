@@ -312,6 +312,7 @@ protected:
 	UnsignedInt m_oilRecruited = 0;
 	Coord3D m_sneakFront{};
 	UnsignedInt m_sneakWave = 0;
+	UnsignedInt m_tunnelUseSeen = 0;
 	Bool findMassStrikeTarget(Coord3D *retPos, Real weaponRadius);
 	ObjectID m_sneakExit = INVALID_ID;
 	UnsignedInt m_sneakOrders = 0;
