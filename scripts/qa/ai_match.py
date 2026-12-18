@@ -3,14 +3,17 @@
 make:    python scripts/qa/ai_match.py make human.rep ai.rep --frames 54000 [--map maps/defcon6 --map-crc 68DD8DCB
          --map-size 191279] [--slots "HTigerWare,0,0,TT,4,13,-1,0,1:CX,-1,13,-1,0:..."]
          Keeps the header of a recorded match, drops every order and plays to the given frame.
-         The human seat idles. Slots use the replay format: CX Maverick, CR Rush, CH hard AI.
+         Slots use the replay format: CX Maverick, CR Rush, CH hard AI. A human seat would only
+         idle without its orders, so Maverick takes it over with the same army, colour, start and
+         team; an observer seat (army -2) stays.
 run:     GeneralsXZH.exe -headless -aiTrace -assetPath <ZH> -replay <ai.rep> > match.log
 summary: python scripts/qa/ai_match.py summary match.log
 bench:   python scripts/qa/ai_match.py bench --exe <GeneralsXZH.exe> --asset-path <ZH> --out bench/1.6.5
          [--baseline bench/1.6.4] [replays...]
          Plays the bench replays (default: scripts/qa/bench/*.rep) one after another and writes a
          summary per replay, with the change against the baseline run. One at a time: a loaded
-         machine plays some matches differently.
+         machine plays some matches differently. A replay plays by the AI rules in its header, so
+         each one runs with --rules (default: the newest in AIRules.h).
 """
 import argparse
 import collections
@@ -21,7 +24,9 @@ import struct
 import subprocess
 import sys
 
-BENCH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bench")
+HERE = os.path.dirname(os.path.abspath(__file__))
+BENCH = os.path.join(HERE, "bench")
+AI_RULES = os.path.join(HERE, "..", "..", "GeneralsMD", "Code", "GameEngine", "Include", "Common", "AIRules.h")
 
 CRC_RECORD = 0x447
 
@@ -35,7 +40,11 @@ def make_replay(data, frames, map_path=None, map_crc=None, map_size=None, slots=
         options = re.sub(rb"MC=[^;]*;", b"MC=" + map_crc.encode() + b";", options)
         options = re.sub(rb"MS=[^;]*;", b"MS=" + str(map_size).encode() + b";", options)
     if slots:
-        options = re.sub(rb"S=H[^;]*;", b"S=" + slots.encode() + b";", options)
+        options = re.sub(rb"(?<![A-Z])S=[^;]*;", b"S=" + slots.encode() + b";", options)
+    options, humans = ai_seats(options)
+    local = data.index(b"\0", end + 1)
+    if not humans:
+        data = data[:end + 1] + b"-1" + data[local:]
     record = data.find(struct.pack("<I", CRC_RECORD), end)
     if record < 4:
         raise ValueError("the replay has no checksum record to copy")
@@ -43,6 +52,33 @@ def make_replay(data, frames, map_path=None, map_crc=None, map_size=None, slots=
     # Checksums only at the end: the recorded ones belong to the human match.
     tail = b"".join(struct.pack("<I", frame) + body for frame in (frames - 10, frames))
     return data[:start] + options + data[end:record - 4] + tail
+
+
+def ai_seats(options):
+    """Hands every human seat but an observer to Maverick; returns the header and the humans left."""
+    match = re.search(rb"(?<![A-Z])S=([^;]*);", options)
+    seats = []
+    for seat in match.group(1).split(b":"):
+        fields = seat.split(b",")
+        if seat.startswith(b"H") and len(fields) >= 9 and fields[5] != b"-2":
+            seat = b",".join([b"CX", *fields[4:8]])
+        seats.append(seat)
+    humans = sum(seat.startswith(b"H") for seat in seats)
+    return options[:match.start(1)] + b":".join(seats) + options[match.end(1):], humans
+
+
+def with_rules(data, rules):
+    return re.sub(rb"GX=\d+;", b"GX=%d;" % rules, data, count=1)
+
+
+def current_rules(header=AI_RULES):
+    """AI_RULES_CURRENT, counted the way the compiler counts the enum."""
+    values, value = {}, -1
+    with open(header, encoding="utf-8") as source:
+        for name, given in re.findall(r"^\s*(AI_RULES_\w+)\s*(?:=\s*(\w+))?\s*,?", source.read(), re.M):
+            value = int(given) if given and given.isdigit() else values[given] if given else value + 1
+            values[name] = value
+    return values["AI_RULES_CURRENT"]
 
 
 def summarize(lines):
@@ -90,12 +126,17 @@ def read_tsv(path):
 
 def bench(args):
     os.makedirs(args.out, exist_ok=True)
+    rules = args.rules or current_rules()
+    print(f"AI rules {rules}")
     for replay in args.replays or sorted(glob.glob(os.path.join(BENCH, "*.rep"))):
         name = os.path.splitext(os.path.basename(replay))[0]
         log = os.path.join(args.out, name + ".log")
+        played = os.path.abspath(os.path.join(args.out, name + ".rep"))
+        with open(replay, "rb") as source, open(played, "wb") as target:
+            target.write(with_rules(source.read(), rules))
         with open(log, "w", encoding="utf-8") as output:
             subprocess.run([args.exe, "-headless", "-aiTrace", "-assetPath", args.asset_path,
-                            "-replay", os.path.abspath(replay)], cwd=os.path.dirname(os.path.abspath(args.exe)),
+                            "-replay", played], cwd=os.path.dirname(os.path.abspath(args.exe)),
                            stdout=output, stderr=subprocess.STDOUT, timeout=args.timeout, check=False)
         with open(log, encoding="utf-8", errors="replace") as lines:
             columns, rows = table(lines)
@@ -126,6 +167,7 @@ def main():
     run.add_argument("--out", required=True)
     run.add_argument("--baseline")
     run.add_argument("--timeout", type=int, default=1800)
+    run.add_argument("--rules", type=int)
     run.add_argument("replays", nargs="*")
     args = parser.parse_args()
 
