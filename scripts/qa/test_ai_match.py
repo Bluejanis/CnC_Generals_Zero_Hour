@@ -1,7 +1,7 @@
 import struct
 import unittest
 
-from ai_match import make_replay, summarize
+from ai_match import compare, make_replay, summarize
 
 
 class SummaryTest(unittest.TestCase):
@@ -12,10 +12,19 @@ class SummaryTest(unittest.TestCase):
             "GX_DEATH 130 5 503 0 -1 Slth_GLAInfantryRebel",
             "GX_RAID 140 5 600 501 3 AirF_AmericaJetRaptor",
             "noise",
+            "GX_FLIGHT [DeepCRC] frame=53450",
         ])
         self.assertEqual(losses, {"3": 1, "5": 2})
         self.assertEqual(kills, {"5": 1})
-        self.assertEqual(events["GX_RAID"], {"5": 1})
+        self.assertEqual(events, {"GX_RAID": {"5": 1}})
+
+
+class CompareTest(unittest.TestCase):
+    def test_shows_the_change_against_the_baseline_by_column_name(self):
+        lines = compare(["lost", "GX_RAID"], {"3": [10, 4], "5": [2, 0]},
+                        ["GX_RAID", "lost"], {"3": [1, 12]})
+
+        self.assertEqual(lines, ["player\tlost\tGX_RAID", "3\t10 (-2)\t4 (+3)", "5\t2\t0"])
 
 
 class ReplayTest(unittest.TestCase):

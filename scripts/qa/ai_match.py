@@ -6,12 +6,22 @@ make:    python scripts/qa/ai_match.py make human.rep ai.rep --frames 54000 [--m
          The human seat idles. Slots use the replay format: CX Maverick, CR Rush, CH hard AI.
 run:     GeneralsXZH.exe -headless -aiTrace -assetPath <ZH> -replay <ai.rep> > match.log
 summary: python scripts/qa/ai_match.py summary match.log
+bench:   python scripts/qa/ai_match.py bench --exe <GeneralsXZH.exe> --asset-path <ZH> --out bench/1.6.5
+         [--baseline bench/1.6.4] [replays...]
+         Plays the bench replays (default: scripts/qa/bench/*.rep) one after another and writes a
+         summary per replay, with the change against the baseline run. One at a time: a loaded
+         machine plays some matches differently.
 """
 import argparse
 import collections
+import glob
+import os
 import re
 import struct
+import subprocess
 import sys
+
+BENCH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bench")
 
 CRC_RECORD = 0x447
 
@@ -41,16 +51,60 @@ def summarize(lines):
     events = collections.defaultdict(collections.Counter)
     for line in lines:
         parts = line.split()
-        if not parts or not parts[0].startswith("GX_"):
+        # Other output can land in the middle of a line.
+        if len(parts) < 3 or not parts[0].startswith("GX_") or not parts[2].lstrip("-").isdigit():
             continue
         if parts[0] == "GX_DEATH" and len(parts) == 7:
             _, _, victim, _, _, killer, _ = parts
             losses[victim] += 1
             if killer not in ("-1", victim):
                 kills[killer] += 1
-        elif len(parts) > 2:
+        else:
             events[parts[0]][parts[2]] += 1
     return losses, kills, events
+
+
+def table(lines):
+    losses, kills, events = summarize(lines)
+    players = sorted(set(losses) | set(kills) | {p for counts in events.values() for p in counts}, key=int)
+    names = sorted(events)
+    rows = {p: [losses[p], kills[p], *(events[e][p] for e in names)] for p in players}
+    return ["lost", "killed", *names], rows
+
+
+def compare(columns, rows, base_columns, base_rows):
+    """Each cell as now, with the change against the baseline where it has one."""
+    lines = ["\t".join(["player", *columns])]
+    for player, values in rows.items():
+        old = dict(zip(base_columns, base_rows.get(player, [])))
+        cells = [f"{v} ({v - old[c]:+d})" if c in old and v != old[c] else str(v) for c, v in zip(columns, values)]
+        lines.append("\t".join([player, *cells]))
+    return lines
+
+
+def read_tsv(path):
+    with open(path, encoding="utf-8") as tsv:
+        header, *body = [line.rstrip("\n").split("\t") for line in tsv]
+    return header[1:], {row[0]: [int(v) for v in row[1:]] for row in body}
+
+
+def bench(args):
+    os.makedirs(args.out, exist_ok=True)
+    for replay in args.replays or sorted(glob.glob(os.path.join(BENCH, "*.rep"))):
+        name = os.path.splitext(os.path.basename(replay))[0]
+        log = os.path.join(args.out, name + ".log")
+        with open(log, "w", encoding="utf-8") as output:
+            subprocess.run([args.exe, "-headless", "-aiTrace", "-assetPath", args.asset_path,
+                            "-replay", os.path.abspath(replay)], cwd=os.path.dirname(os.path.abspath(args.exe)),
+                           stdout=output, stderr=subprocess.STDOUT, timeout=args.timeout, check=False)
+        with open(log, encoding="utf-8", errors="replace") as lines:
+            columns, rows = table(lines)
+        with open(os.path.join(args.out, name + ".tsv"), "w", encoding="utf-8") as tsv:
+            tsv.write("\n".join(compare(columns, rows, [], {})) + "\n")
+        base = os.path.join(args.baseline, name + ".tsv") if args.baseline else None
+        base_columns, base_rows = read_tsv(base) if base and os.path.exists(base) else ([], {})
+        print(f"== {name}")
+        print("\n".join(compare(columns, rows, base_columns, base_rows)))
 
 
 def main():
@@ -66,6 +120,13 @@ def main():
     make.add_argument("--slots")
     summary = commands.add_parser("summary")
     summary.add_argument("log")
+    run = commands.add_parser("bench")
+    run.add_argument("--exe", required=True)
+    run.add_argument("--asset-path", required=True)
+    run.add_argument("--out", required=True)
+    run.add_argument("--baseline")
+    run.add_argument("--timeout", type=int, default=1800)
+    run.add_argument("replays", nargs="*")
     args = parser.parse_args()
 
     if args.command == "make":
@@ -74,12 +135,12 @@ def main():
         with open(args.target, "wb") as target:
             target.write(data)
         return
+    if args.command == "bench":
+        bench(args)
+        return
     with open(args.log, encoding="utf-8", errors="replace") as log:
-        losses, kills, events = summarize(log)
-    players = sorted(set(losses) | set(kills) | {p for counts in events.values() for p in counts}, key=int)
-    print("player", "lost", "killed", *sorted(events), sep="\t")
-    for player in players:
-        print(player, losses[player], kills[player], *(events[e][player] for e in sorted(events)), sep="\t")
+        columns, rows = table(log)
+    print("\n".join(compare(columns, rows, [], {})))
 
 
 if __name__ == "__main__":
