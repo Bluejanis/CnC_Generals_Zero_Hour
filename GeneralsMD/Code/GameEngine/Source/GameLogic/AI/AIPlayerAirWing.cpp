@@ -109,6 +109,30 @@ void AIPlayer::assignWing()
 	}
 }
 
+// GeneralsX @feature Bluejanis 18/12/2026 On other big team maps the Air Force flies the same Raptor wing
+// from its own base, beside its usual ground army.
+void AIPlayer::assignRaptorWing()
+{
+	m_wingRole = WingNone;
+	if (m_player->getSide() != "AmericaAirForceGeneral")
+		return;
+	Int allies = 0, enemies = 0;
+	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+	{
+		Player *p = ThePlayerList->getNthPlayer(i);
+		if (!p->isPlayableSide() || !p->isPlayerActive())
+			continue;
+		if (p == m_player || m_player->getRelationship(p->getDefaultTeam()) == ALLIES)
+			++allies;
+		else
+			++enemies;
+	}
+	if (allies < 3 || enemies < 3)
+		return;
+	m_wingRole = WingRaptors;
+	m_wingPocket = m_baseCenter;
+}
+
 void AIPlayer::wingSupply()
 {
 	if (hasPlannedSupplyCenter() || m_player->getMoney()->countMoney() < 2200)
@@ -373,16 +397,16 @@ Bool MaverickAI::wingOilBlocked(Player *player, Object *oil)
 
 // Use the same route test at assignment and on approach. Allow for the
 // turning arc beyond the aim point before the aircraft can return home.
-Bool MaverickAI::wingRouteUnsafe(const Coord3D &from, const Coord3D &to, const Coord3D &gun)
+Bool MaverickAI::wingRouteUnsafe(const Coord3D &from, const Coord3D &to, const Coord3D &gun, Bool routes)
 {
 	const Real dx = to.x - from.x, dy = to.y - from.y;
 	const Real range = max(1.0f, WWMath::Sqrtf(dx * dx + dy * dy));
 	const Real along = ((gun.x - from.x) * dx + (gun.y - from.y) * dy) / range;
-	const Real ratio = max(0.0f, min(range + (TheGameLogic->usesWingRoutes() ? 85.0f : 150.0f), along)) / range;
+	const Real ratio = max(0.0f, min(range + (routes ? 85.0f : 150.0f), along)) / range;
 	Coord3D nearest = from;
 	nearest.x += ratio * dx;
 	nearest.y += ratio * dy;
-	return wingDist(nearest, gun) < sqr(TheGameLogic->usesWingRoutes() ? 245.0f : 365.0f);
+	return wingDist(nearest, gun) < sqr(routes ? 245.0f : 365.0f);
 }
 
 Bool AIPlayer::waitsForVolley(ObjectID jet) const
@@ -470,7 +494,7 @@ Bool AIPlayer::planRaptorVolley(Object **flight, Int ready, Object **aa, Int gun
 			Bool struck = FALSE;
 			for (Int k = 0; k < count; ++k)
 				struck |= aa[g] == targets[k];
-			if (!struck && wingRouteUnsafe(m_wingPocket, *target->getPosition(), *aa[g]->getPosition()))
+			if (!struck && wingRouteUnsafe(m_wingPocket, *target->getPosition(), *aa[g]->getPosition(), raptorWing() || TheGameLogic->usesWingRoutes()))
 				return TRUE;
 		}
 		return FALSE;
@@ -617,14 +641,21 @@ void AIPlayer::followTunnelStrike()
 
 void AIPlayer::updateWing()
 {
-	if (!TheGameLogic->usesWingStrategy() || !isMaverickAI() || !m_baseCenterSet)
+	const Bool hostileDawn = TheGameLogic->usesWingStrategy();
+	if ((!hostileDawn && !TheGameLogic->followsAIRules(AI_RULES_MASS_STRIKES)) || !isMaverickAI() || !m_baseCenterSet)
 		return;
 	const auto now = TheGameLogic->getFrame();
 	if (!now || now % (LOGICFRAMES_PER_SECOND / 5) != 0)
 		return;
 	if (!m_wingRole)
-		assignWing();
-	if (m_wingRole == WingPocket)
+	{
+		if (hostileDawn)
+			assignWing();
+		// Away from Hostile Dawn no flanks cover the base: it comes first.
+		else if (now >= 600 * LOGICFRAMES_PER_SECOND)
+			assignRaptorWing();
+	}
+	if (m_wingRole == WingPocket || m_wingRole == WingRaptors)
 		wingSorties();
 	if (m_wingRole == WingFlank && now % (2 * LOGICFRAMES_PER_SECOND) == 0)
 		wingFlank();

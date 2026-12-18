@@ -149,6 +149,6 @@ Bool rushKiteTransport(Object *unit, const Player *player, const AIInfluenceMap 
 void rushUseHelix(Object *helix, Player *player, const Coord3D &home, const Coord3D *rally);
 void rushUseRaptor(Object *raptor, const Player *player);
 Bool wingOilBlocked(Player *player, Object *oil);
-Bool wingRouteUnsafe(const Coord3D &from, const Coord3D &to, const Coord3D &gun);
+Bool wingRouteUnsafe(const Coord3D &from, const Coord3D &to, const Coord3D &gun, Bool routes);
 Bool isSneakAttackTunnel(const Object *obj);
 }

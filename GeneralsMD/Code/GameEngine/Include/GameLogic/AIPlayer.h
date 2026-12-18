@@ -196,8 +196,9 @@ public:
 	void setAIDifficulty(GameDifficulty difficulty) {m_difficulty = difficulty;}
 	const char *getStrategy() const { return m_strategy; }
 	Bool holdsSneakAttack() const { return m_sneakLoading; }
-	Bool reservesSatellite(UnsignedInt frame) const { return isWingPocket() && (frame < m_wingReserveUntil || frame < m_wingScanUntil); }
+	Bool reservesSatellite(UnsignedInt frame) const { return (isWingPocket() || raptorWing()) && (frame < m_wingReserveUntil || frame < m_wingScanUntil); }
 	Bool isWingPocket() const { return m_wingRole == WingPocket; }
+	Bool raptorWing() const { return m_wingRole == WingRaptors; }
 	Bool isRushAI() const { return m_isRushAI; }
 	void setRushAI(Bool isRush) { m_isRushAI = isRush; }
 	Bool isMaverickAI() const { return m_isMaverickAI; }
@@ -322,11 +323,12 @@ protected:
 	Bool m_sneakLoading = FALSE;
 	Bool m_sneakWorkerDug = FALSE;
 	void assignWing();
+	void assignRaptorWing();
 	void wingSorties();
 	void followTunnelStrike();
 	void wingFlank();
 	void wingSupply();
-	enum WingRole { WingPending, WingPocket, WingFlank, WingNone };
+	enum WingRole { WingPending, WingPocket, WingFlank, WingNone, WingRaptors };
 	WingRole m_wingRole = WingPending;
 	ObjectID m_wingBomber = INVALID_ID;
 	ObjectID m_wingScanTarget = INVALID_ID;

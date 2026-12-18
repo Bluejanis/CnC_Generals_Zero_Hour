@@ -28,10 +28,12 @@ using namespace MaverickAI;
 
 void AIPlayer::wingSorties()
 {
-	const Bool formation = TheGameLogic->usesWingFormation();
-	const Bool coordinated = TheGameLogic->usesWingCoordination();
-	const Bool tactics = TheGameLogic->usesWingTactics();
-	const Bool support = TheGameLogic->usesWingSupport();
+	const Bool own = raptorWing();
+	const Bool formation = own || TheGameLogic->usesWingFormation();
+	const Bool coordinated = own || TheGameLogic->usesWingCoordination();
+	const Bool tactics = own || TheGameLogic->usesWingTactics();
+	const Bool support = own || TheGameLogic->usesWingSupport();
+	const Bool routes = own || TheGameLogic->usesWingRoutes();
 	const UnsignedInt now = TheGameLogic->getFrame();
 	const UnsignedInt second = LOGICFRAMES_PER_SECOND;
 	const Bool pulse = now % second == 0;
@@ -177,10 +179,11 @@ void AIPlayer::wingSorties()
 	if (pulse)
 	{
 		const UnsignedInt cash = m_player->getMoney()->countMoney();
-		const Int goal = max((fighters + stealth + 3) / 4, saving ? 3 : (cash >= 18000 ? 6 : (cash > 6500 ? 5 : 4)));
+		// Away from Hostile Dawn the ground army shares the budget: three airfields hold twelve Raptors.
+		const Int goal = own ? 3 : max((fighters + stealth + 3) / 4, saving ? 3 : (cash >= 18000 ? 6 : (cash > 6500 ? 5 : 4)));
 		if (orphaned || (fields < goal && cash >= 1300 && (fields < 2 || fighters >= fields * 2 || cash >= 4500)))
 			queueRushStructure(KINDOF_FS_AIRFIELD, goal);
-		if (now % (5 * second) == 0 && !orphaned)
+		if (now % (5 * second) == 0 && !orphaned && !own)
 			wingSupply();
 		gla = gla || rushHasKnownOpponent("GLA") || rushHasKnownOpponent("GLAStealthGeneral") ||
 		      rushHasKnownOpponent("GLAToxinGeneral") || rushHasKnownOpponent("GLADemolitionGeneral");
@@ -206,7 +209,7 @@ void AIPlayer::wingSorties()
 	// the move or send one member of a pair in before the other reaches the turn.
 	auto clearLeg = [&](const Coord3D &start, const Coord3D &end, const Object *victim) {
 		for (Int i = 0; i < guns; ++i)
-			if (aa[i] != victim && wingRouteUnsafe(start, end, *aa[i]->getPosition()))
+			if (aa[i] != victim && wingRouteUnsafe(start, end, *aa[i]->getPosition(), routes))
 				return false;
 		return guns < 64;
 	};
@@ -262,7 +265,7 @@ void AIPlayer::wingSorties()
 			continue;
 		// An interceptor can acquire a retreating jet after launch. Never
 		// follow it back across the map through the opposing oil screen.
-		if (TheGameLogic->usesWingRoutes() && field->isKindOf(KINDOF_AIRCRAFT) &&
+		if (routes && field->isKindOf(KINDOF_AIRCRAFT) &&
 		    field->isAirborneTarget() && wingDist(m_wingPocket, *field->getPosition()) > sqr(1150.0f))
 		{
 			ai->aiMoveToPosition(&m_wingPocket, CMD_FROM_AI);
@@ -272,7 +275,7 @@ void AIPlayer::wingSorties()
 		{
 			const Coord3D &gun = *aa[j]->getPosition();
 			if (formation && (aa[j] == field || isVolleyTarget(aa[j]->getID()) ||
-			                  !wingRouteUnsafe(*jet->getPosition(), *field->getPosition(), gun)))
+			                  !wingRouteUnsafe(*jet->getPosition(), *field->getPosition(), gun, routes)))
 				continue;
 			if (!formation && wingDist(gun, *field->getPosition()) > sqr(510.0f) &&
 			    wingDist(gun, *jet->getPosition()) > sqr(390.0f))
@@ -351,6 +354,12 @@ void AIPlayer::wingSorties()
 				++assembled;
 	Bool bust = FALSE;
 	const auto upgrade = TheUpgradeCenter->findUpgrade("Upgrade_AmericaBunkerBusters");
+	// Oil fields matter to every team; other maps have no fixed landmarks for them.
+	Coord3D oilFields[16];
+	Int derricks = 0;
+	for (Object *o = TheGameLogic->getFirstObject(); own && o && derricks < 16; o = o->getNextObject())
+		if (o->isKindOf(KINDOF_TECH_BUILDING) && o->getTemplate()->getName() == "TechOilDerrick")
+			oilFields[derricks++] = *o->getPosition();
 	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
 	{
 		if (o->isEffectivelyDead() || o->isContained() || o->isKindOf(KINDOF_PROJECTILE) ||
@@ -382,15 +391,16 @@ void AIPlayer::wingSorties()
 		// Do not chase passing jets and cargo flights across the map.
 		if (coordinated && aircraft && !urgent)
 			continue;
-		if (TheGameLogic->usesWingRoutes() && aircraft && strstr(o->getTemplate()->getName().str(), "JetRaptor") &&
+		if (routes && aircraft && strstr(o->getTemplate()->getName().str(), "JetRaptor") &&
 		    wingDist(pos, m_wingPocket) > sqr(450.0f))
 			continue;
 		if (support && aircraft && (!o->isKindOf(KINDOF_CAN_ATTACK) ||
 		    (!urgent && !strstr(o->getTemplate()->getName().str(), "Helix") &&
 		     !strstr(o->getTemplate()->getName().str(), "Comanche"))))
 			continue;
-		const Bool oil =
-		    wingDist(pos, Coord3D{3020, 340, 0}) < sqr(680.0f) || wingDist(pos, Coord3D{300, 3160, 0}) < sqr(680.0f);
+		Bool oil = !own && (wingDist(pos, Coord3D{3020, 340, 0}) < sqr(680.0f) || wingDist(pos, Coord3D{300, 3160, 0}) < sqr(680.0f));
+		for (Int i = 0; own && i < derricks && !oil; ++i)
+			oil = wingDist(pos, oilFields[i]) < sqr(680.0f);
 		if (TheGameLogic->isNoRushActive() && !urgent && !oil && !aircraft)
 			continue;
 		const AsciiString unitName = o->getTemplate()->getName();
@@ -426,7 +436,7 @@ void AIPlayer::wingSorties()
 			const Coord3D &gun = *aa[i]->getPosition();
 			if (formation)
 			{
-				if (wingRouteUnsafe(m_wingPocket, pos, gun))
+				if (wingRouteUnsafe(m_wingPocket, pos, gun, routes))
 					++danger;
 				continue;
 			}
@@ -468,7 +478,7 @@ void AIPlayer::wingSorties()
 			continue;
 		Coord3D candidate = {};
 		Bool bypass = FALSE;
-		if (TheGameLogic->usesWingRoutes() && danger && need <= 2 && !combo && !aircraft && !denyOil &&
+		if (routes && danger && need <= 2 && !combo && !aircraft && !denyOil &&
 		    m_routeTarget == INVALID_ID && assembled >= need && guns < 64)
 		{
 			// Test both flanks of the direct course, shortest safe detour first.
@@ -527,7 +537,7 @@ void AIPlayer::wingSorties()
 				continue;
 			Bool safe = TRUE;
 			for (Int j = 0; j < guns; ++j)
-				if ((routed || aa[j] != best) && wingRouteUnsafe(*jet->getPosition(), routed ? turn : *best->getPosition(), *aa[j]->getPosition()))
+				if ((routed || aa[j] != best) && wingRouteUnsafe(*jet->getPosition(), routed ? turn : *best->getPosition(), *aa[j]->getPosition(), routes))
 					safe = FALSE;
 			if (safe)
 				flight[staged++] = jet;
@@ -694,7 +704,7 @@ void AIPlayer::wingSorties()
 		       best->getTemplate()->getName().str(), required, supporting);
 	}
 	// Give both aircraft time to adopt the order before another target sweep.
-	m_wingNext = now + (TheGameLogic->usesWingRoutes() && required <= 2 ? second * 3 / 5 : coordinated ? (required == 4 ? 8 * second : 2 * second) :
+	m_wingNext = now + (routes && required <= 2 ? second * 3 / 5 : coordinated ? (required == 4 ? 8 * second : 2 * second) :
 	                    support && (required == 2 || ready >= 4) ? second / 2 : (isRushAI() ? second : 2 * second));
 	m_strategy = "Raptor strike";
 }
