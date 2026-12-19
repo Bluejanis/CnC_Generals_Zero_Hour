@@ -13,6 +13,8 @@ finish-args:
   - --device=dri
   - --filesystem=~/GeneralsX:create
   - --filesystem=xdg-data/GeneralsX:create
+  # GeneralsX @feature ClaudeCode 18/12/2026 Self-update reinstalls the bundle through flatpak-spawn --host
+  - --talk-name=org.freedesktop.Flatpak
 
 modules:
   - name: glm

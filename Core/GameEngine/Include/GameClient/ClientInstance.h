@@ -31,6 +31,10 @@ public:
 
 	static bool isMultiInstance();
 
+	// GeneralsX @feature ClaudeCode 18/12/2026 Gives up the instance so a
+	// relaunched build (self-update) can take it while this process waits.
+	static void shutdown();
+
 	// Change multi instance on runtime. Must be called before initialize.
 	static void setMultiInstance(bool v);
 

@@ -73,6 +73,7 @@
 #include "BuildVersion.h"
 #include "GeneratedVersion.h"
 #include "resource.h"
+#include "Common/ForkUpdater.h"
 
 #ifdef RTS_ENABLE_CRASHDUMP
 #include "MiniDumper/MiniDumper.h"
@@ -837,6 +838,19 @@ Int APIENTRY WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance,
 		// initialize the memory manager early
 		initMemoryManager();
 
+#ifdef SAGE_UPDATE_CHECK
+		// GeneralsX @feature ClaudeCode 18/12/2026 Install an update the last session
+		// downloaded before any game file is open, then wait for the new build.
+		{
+			int updatedExit = 0;
+			if (ForkUpdater::installAtStartup(__argc, __argv, &updatedExit))
+			{
+				shutdownMemoryManager();
+				return updatedExit;
+			}
+		}
+#endif
+
 		CommandLine::parseCommandLineForStartup();
 
 
@@ -980,6 +994,12 @@ Int APIENTRY WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance,
 
 #ifdef SAGE_USE_SDL3
 		gxwin32::shutdownSDL3Window(TheSDL3Window, ApplicationHWnd);
+#endif
+
+#ifdef SAGE_UPDATE_CHECK
+		// GeneralsX @feature ClaudeCode 18/12/2026 Swap in a downloaded update now that
+		// the game files are closed; relaunch when the player asked for it.
+		exitcode = ForkUpdater::finishAtExit(exitcode);
 #endif
 
 		delete TheVersion;

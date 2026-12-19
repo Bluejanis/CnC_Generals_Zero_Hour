@@ -47,6 +47,7 @@
 #include "Common/OptionPreferences.h"
 #include "Common/version.h"  // GeneralsX @bugfix BenderAI 14/02/2026 Version class + TheVersion extern
 #include "SDL3GameEngine.h"
+#include "Common/ForkUpdater.h"
 #include "SDL3Device/SDL3SplashScreen.h"
 #include "AudioDriver/AudioDriver.h"
 #include "GraphicsDriver/GraphicsDriver.h"
@@ -134,6 +135,19 @@ int main(int argc, char* argv[])
 
 		// Initialize memory manager early (required by NEW operator)
 		initMemoryManager();
+
+#ifdef SAGE_UPDATE_CHECK
+		// GeneralsX @feature ClaudeCode 18/12/2026 Install an update the last session
+		// downloaded before any game file is open; this process becomes the new build.
+		{
+			int updatedExit = 0;
+			if (ForkUpdater::installAtStartup(argc, argv, &updatedExit))
+			{
+				shutdownMemoryManager();
+				_exit(updatedExit);
+			}
+		}
+#endif
 
 		// GeneralsX @bugfix BenderAI 14/02/2026 Initialize Version singleton
 		// GameEngine::init() calls updateWindowTitle() which uses TheVersion
@@ -235,6 +249,12 @@ int main(int argc, char* argv[])
 		ApplicationHWnd = nullptr;
 	}
 	SDL_Quit();
+
+#ifdef SAGE_UPDATE_CHECK
+	// GeneralsX @feature ClaudeCode 18/12/2026 Swap in a downloaded update now that
+	// the game files are closed; relaunch when the player asked for it.
+	exitcode = ForkUpdater::finishAtExit(exitcode);
+#endif
 
 	// GeneralsX @bugfix BenderAI 14/02/2026 Cleanup Version singleton
 	if (TheVersion) {

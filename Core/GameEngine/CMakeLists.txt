@@ -1232,6 +1232,8 @@ target_link_libraries(corei_gameengine_public INTERFACE
 if(SAGE_UPDATE_CHECK)
     target_sources(corei_gameengine_private INTERFACE
         ${CMAKE_CURRENT_SOURCE_DIR}/Source/Common/UpdateChecker.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/Source/Common/ForkUpdater.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/Source/Common/ForkUpdaterInstall.cpp
     )
     target_link_libraries(corei_gameengine_public INTERFACE CURL::libcurl SDL3::SDL3)
 endif()

@@ -106,6 +106,7 @@ static void showMultiplayerAccessHelp()
 // GeneralsX @feature BenderAI 21/04/2026 In-game update checker for tagged release builds
 #ifdef SAGE_UPDATE_CHECK
 #include "Common/UpdateChecker.h"
+#include "Common/ForkUpdater.h"
 #include "GameClient/GadgetPushButton.h"
 #include <SDL3/SDL.h>
 #endif
@@ -202,7 +203,7 @@ static GameWindow *mainMenuMovie = nullptr;
 static GameWindow *getUpdate = nullptr;
 #ifdef SAGE_UPDATE_CHECK
 static GameWindow *updateNotifyButton = nullptr;  // GeneralsX @feature BenderAI 21/04/2026 Dynamically created update notification button
-static AsciiString s_updateLatestTag;             // Tag of available update
+static UnicodeString s_updateButtonText;          // What the button says now
 #if defined(SAGE_USE_NGMP)
 // GeneralsX @feature fbraz3 07/10/2026 Online flow update check gating and cancellation handling
 static Bool s_waitingUpdateCheckBeforeOnline = FALSE;
@@ -937,6 +938,7 @@ void MainMenuInit( WindowLayout *layout, void *userData )
 	// GeneralsX @feature BenderAI 21/04/2026 Start background GitHub release check for tagged builds
 #ifdef SAGE_UPDATE_CHECK
 	UpdateChecker::start();
+	ForkUpdater::start();
 #endif
 
 #if defined(SAGE_USE_GAMESPY)
@@ -1215,16 +1217,30 @@ void MainMenuUpdate( WindowLayout *layout, void *userData )
 	}
 #endif
 
-	// GeneralsX @feature BenderAI 21/04/2026 Poll background update check; create dynamic button when update found
+	// GeneralsX @feature ClaudeCode 18/12/2026 The button shows the fork's self-update.
+	// UpdateChecker still runs for the online gate, but upstream releases are not ours to install.
 #ifdef SAGE_UPDATE_CHECK
-	if (updateNotifyButton == nullptr)
 	{
-		const char* latestTag = nullptr;
-		if (UpdateChecker::poll(&latestTag) && latestTag != nullptr && TheDisplay && parentMainMenu)
+		UnicodeString text;
+		const char *tag = ForkUpdater::latestTag();
+		switch (ForkUpdater::state())
 		{
-			s_updateLatestTag = latestTag;
+			case ForkUpdater::STATE_DOWNLOADING:
+				text.format(L"Downloading update %hs: %d%%", tag, ForkUpdater::progressPercent());
+				break;
+			case ForkUpdater::STATE_READY:
+				text.format(L"Update %hs ready - click to restart", tag);
+				break;
+			case ForkUpdater::STATE_MANUAL:
+				text.format(L"Update %hs available - click to download", tag);
+				break;
+			default:
+				break;
+		}
 
-			const Int btnW = 260;
+		if (updateNotifyButton == nullptr && !text.isEmpty() && TheDisplay && parentMainMenu)
+		{
+			const Int btnW = 420;
 			const Int btnH = 26;
 			const Int margin = 8;
 			// GeneralsX @feature ClaudeCode 22/11/2026 Relative to the main menu parent, which spans the UI layout rect.
@@ -1234,11 +1250,6 @@ void MainMenuUpdate( WindowLayout *layout, void *userData )
 			WinInstanceData instData;
 			instData.init();
 			BitSet(instData.m_style, GWS_PUSH_BUTTON | GWS_MOUSE_TRACK);
-
-			UnicodeString btnText;
-			btnText.format(L"Update available: %hs - click to download", latestTag);
-			instData.setTooltipText(btnText);
-
 			AsciiString labelKey = "GeneralsXUpdateNotify";
 			instData.m_textLabelString = labelKey;
 
@@ -1257,11 +1268,16 @@ void MainMenuUpdate( WindowLayout *layout, void *userData )
 				GameFont* font = TheWindowManager->winFindFont("Arial", scaledSize, FALSE);
 				if (font)
 					updateNotifyButton->winSetFont(font);
-
-				UnicodeString displayText;
-				displayText.format(L"Update available: %hs", latestTag);
-				GadgetButtonSetText(updateNotifyButton, displayText);
 			}
+			s_updateButtonText.clear();
+		}
+
+		if (updateNotifyButton && text.compare(s_updateButtonText) != 0)
+		{
+			s_updateButtonText = text;
+			updateNotifyButton->winHide(text.isEmpty());
+			if (!text.isEmpty())
+				GadgetButtonSetText(updateNotifyButton, text);
 		}
 	}
 
@@ -2071,7 +2087,7 @@ WindowMsgHandledType MainMenuSystem( GameWindow *window, UnsignedInt msg,
 			{
 #ifdef SAGE_UPDATE_CHECK
 				// GeneralsX @feature BenderAI 21/04/2026 Open GitHub releases page instead of legacy GameSpy patch download
-				SDL_OpenURL("https://github.com/fbraz3/GeneralsX/releases");
+				SDL_OpenURL(ForkUpdater::releasesPage());
 #elif defined(SAGE_USE_GAMESPY)
 				StartDownloadingPatches();
 #endif
@@ -2079,8 +2095,16 @@ WindowMsgHandledType MainMenuSystem( GameWindow *window, UnsignedInt msg,
 #ifdef SAGE_UPDATE_CHECK
 			else if( updateNotifyButton != nullptr && control == updateNotifyButton )
 			{
-				// GeneralsX @feature BenderAI 21/04/2026 Dynamic update button click -> open releases page
-				SDL_OpenURL("https://github.com/fbraz3/GeneralsX/releases");
+				// GeneralsX @feature ClaudeCode 18/12/2026 Restart into a staged update, or open the release page
+				if (ForkUpdater::state() == ForkUpdater::STATE_READY)
+				{
+					ForkUpdater::requestRestart();
+					quitCallback();
+				}
+				else if (ForkUpdater::state() == ForkUpdater::STATE_MANUAL)
+				{
+					SDL_OpenURL(ForkUpdater::releasesPage());
+				}
 			}
 #endif
 			else if( controlID == exitID )
