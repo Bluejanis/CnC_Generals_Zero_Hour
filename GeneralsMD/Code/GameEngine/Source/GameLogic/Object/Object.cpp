@@ -1072,6 +1072,10 @@ void Object::setStatus( ObjectStatusMaskType objectStatus, Bool set )
 		// in order to maintain the shroud correctly.
 		if( m_status.test( OBJECT_STATUS_UNDER_CONSTRUCTION ) != oldStatus.test( OBJECT_STATUS_UNDER_CONSTRUCTION ) )
 		{
+			if( TheGlobalData->m_aiTrace && getControllingPlayer() && isKindOf( KINDOF_STRUCTURE ) )
+				printf( "GX_%s %u %d %d %.0f %.0f %s\n", m_status.test( OBJECT_STATUS_UNDER_CONSTRUCTION ) ? "SITE" : "BUILT",
+				        TheGameLogic->getFrame(), getControllingPlayer()->getPlayerIndex(), int(getID()),
+				        getPosition()->x, getPosition()->y, getTemplate()->getName().str() );
 
 			// CHECK FOR MINES, AND DETONATE THEM NOW
 			ObjectIterator *iter =
@@ -4705,6 +4709,10 @@ void Object::removeUpgrade( const UpgradeTemplate *upgradeT )
 //-------------------------------------------------------------------------------------------------
 void Object::onCapture( Player *oldOwner, Player *newOwner )
 {
+	// Oil derricks and other tech buildings change hands without dying.
+	if( TheGlobalData->m_aiTrace && oldOwner != newOwner && isKindOf( KINDOF_STRUCTURE ) )
+		printf( "GX_CAPTURE %u %d %d %d %.0f %.0f %s\n", TheGameLogic->getFrame(), newOwner ? newOwner->getPlayerIndex() : -1,
+		        oldOwner ? oldOwner->getPlayerIndex() : -1, int(getID()), getPosition()->x, getPosition()->y, getTemplate()->getName().str() );
 	// Everybody chills when they captured so they don't keep doing something the new player might not want him to be doing
 	// TheSuperHackers @tweak Stubbjax 19/11/2025 Except when the new owner is an ally, so that Hackers keep on hacking, etc.
 	if( getAIUpdateInterface()  &&  (oldOwner != newOwner) )

@@ -93,7 +93,8 @@ void AIPlayer::reinforceThroughTunnels()
 	for (Object *o = TheGameLogic->getFirstObject(); o && value < worst * 3 / 2; o = o->getNextObject())
 	{
 		if (o->getControllingPlayer() != m_player || o->isEffectivelyDead() || o->isContained() || !fighter(o) ||
-		    !o->getAI()->isIdle() || !isInOwnBase(o->getPosition()) || !network->isValidContainerFor(o, FALSE))
+		    !o->getAI()->isIdle() || !isInOwnBase(o->getPosition()) || !network->isValidContainerFor(o, FALSE) ||
+		    (TheGameLogic->followsAIRules(AI_RULES_BOUND_UNITS) && maverickIsBound(o)))
 			continue;
 		o->getAI()->aiEnter(home, CMD_FROM_AI);
 		value += o->getTemplate()->calcCostToBuild(m_player);

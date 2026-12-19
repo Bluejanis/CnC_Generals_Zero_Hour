@@ -35,6 +35,15 @@ Bool MaverickAI::wingAA(const Object *unit)
 	const auto name = unit->getTemplate()->getName();
 	return strstr(name.str(), "QuadCannon") || strstr(name.str(), "TankGattling") || strstr(name.str(), "GattlingTank");
 }
+// GeneralsX @bugfix Bluejanis 18/12/2026 A Stinger Site's soldiers belong to their site and walk back to it:
+// orders for raids or tunnels only send them out and back again.
+Bool MaverickAI::maverickIsBound(Object *unit)
+{
+	for (BehaviorModule **module = unit->getBehaviorModules(); *module; ++module)
+		if (SlavedUpdateInterface *slaved = (*module)->getSlavedUpdateInterface())
+			return slaved->getSlaverID() != INVALID_ID;
+	return FALSE;
+}
 Bool MaverickAI::wingFinished(const Object *obj)
 {
 	return obj && !obj->isEffectivelyDead() && !obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) &&
@@ -281,6 +290,17 @@ Real MaverickAI::maverickAttackRange( const Object *obj )
 	return w->getAttackRange( obj );
 }
 
+// GeneralsX @feature ClaudeCode 18/12/2026 How far the gun a unit fires on its own reaches the ground. A Patriot
+// Battery's linked secondary (450) only fires while another Patriot does, so reading the current weapon
+// made artillery (300-350) think it never outranged one. Found by Zero Hour Reforged.
+Real MaverickAI::maverickGroundReach( const Object *obj )
+{
+	const Weapon *w = obj ? obj->getWeaponInWeaponSlot( PRIMARY_WEAPON ) : nullptr;
+	if( w && (w->getAntiMask() & WEAPON_ANTI_GROUND) )
+		return w->getAttackRange( obj );
+	return maverickAttackRange( obj );
+}
+
 // GeneralsX @feature fbraz3 01/12/2026 Influence-gradient kiting step and high-value target scoring for Maverick AI
 Bool MaverickAI::maverickFindBestSafeStep( const AIInfluenceMap &inf, const Coord3D &pos, const Coord3D &baseCenter, Real stepDist, Coord3D &outPos )
 {
@@ -353,6 +373,28 @@ Real MaverickAI::maverickScoreTarget( const Object *attacker, const Object *enem
 	const Real dist = WWMath::Sqrtf( sqr( aPos->x - ePos->x ) + sqr( aPos->y - ePos->y ) );
 	score -= dist * 0.1f;
 	return score;
+}
+
+// GeneralsX @feature Bluejanis 18/12/2026 What an enemy structure is worth to a siege: income first, then
+// the tech that powers up the army (Propaganda Center, Strategy Center), then production. Power plants
+// before barracks, and before everything but income while they keep base defenses running.
+Int MaverickAI::maverickSiegeValue( const Object *structure, Bool poweredDefenses )
+{
+	const char *name = structure->getTemplate()->getName().str();
+	if( structure->isKindOf( KINDOF_CASH_GENERATOR ) || structure->isKindOf( KINDOF_FS_SUPPLY_CENTER ) ||
+		structure->isKindOf( KINDOF_FS_SUPPLY_DROPZONE ) || structure->isKindOf( KINDOF_FS_BLACK_MARKET ) || strstr( name, "InternetCenter" ) )
+		return 100;
+	if( strstr( name, "PropagandaCenter" ) || strstr( name, "StrategyCenter" ) )
+		return 90;
+	if( structure->isKindOf( KINDOF_FS_WARFACTORY ) || structure->isKindOf( KINDOF_FS_AIRFIELD ) )
+		return 80;
+	if( structure->isKindOf( KINDOF_FS_POWER ) )
+		return poweredDefenses ? 95 : 60;
+	if( structure->isKindOf( KINDOF_FS_BARRACKS ) )
+		return 55;
+	if( structure->isKindOf( KINDOF_COMMANDCENTER ) )
+		return 20;
+	return 30;
 }
 
 Bool MaverickAI::maverickIsPureAASupport( const Object *unit )

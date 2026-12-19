@@ -137,12 +137,15 @@ Bool maverickTemplateHasPropagandaBehavior( const ThingTemplate *tmpl );
 Bool maverickIsSafeHub( const Object *hub, const AIInfluenceMap &influence );
 Real maverickCombatPower( const Object *obj );
 Real maverickAttackRange( const Object *obj );
+Real maverickGroundReach( const Object *obj );
 Bool maverickFindBestSafeStep( const AIInfluenceMap &inf, const Coord3D &pos, const Coord3D &baseCenter, Real stepDist, Coord3D &outPos );
 Real maverickScoreTarget( const Object *attacker, const Object *enemy );
 Bool maverickIsPureAASupport( const Object *unit );
 Bool maverickInTeamArray( const Team *team, const Team *const *arr, Int count );
 Bool maverickIsLongRangeSiege( const Object *unit );
 Bool maverickIsHeavyFrontliner( const Object *unit );
+Bool maverickIsBound( Object *unit );
+Int maverickSiegeValue( const Object *structure, Bool poweredDefenses = FALSE );
 Coord3D maverickComputeOffsetToward( const Coord3D &from, const Coord3D &toward, Real dist );
 void maverickBuildCombatAllies( const Player *player, std::vector<MaverickCombatAllyInfo> &out );
 Bool rushKiteTransport(Object *unit, const Player *player, const AIInfluenceMap &influence);
@@ -150,5 +153,6 @@ void rushUseHelix(Object *helix, Player *player, const Coord3D &home, const Coor
 void rushUseRaptor(Object *raptor, const Player *player);
 Bool wingOilBlocked(Player *player, Object *oil);
 Bool wingRouteUnsafe(const Coord3D &from, const Coord3D &to, const Coord3D &gun, Bool routes);
+Bool wingLegSeen(Int playerIndex, const Coord3D &from, const Coord3D &to);
 Bool isSneakAttackTunnel(const Object *obj);
 }

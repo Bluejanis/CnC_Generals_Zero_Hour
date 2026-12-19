@@ -147,6 +147,9 @@ static OffensivePlan planOffensive(Player *player, UnsignedInt now)
 			maverickTemplateHasModule(target->getTemplate(), "TunnelContain");
 		Real value = income ? 1500.0f : factory ? 1250.0f :
 			(target->isKindOf(KINDOF_HARVESTER) || target->isKindOf(KINDOF_DOZER)) ? 1100.0f : 500.0f;
+		if (TheGameLogic->followsAIRules(AI_RULES_SIEGE_FOCUS) && target->isKindOf(KINDOF_STRUCTURE) &&
+			maverickSiegeValue(target) == 90)
+			value = 1400.0f;
 		value -= WWMath::Sqrtf(sqr(p.x - center.x) + sqr(p.y - center.y)) * 0.35f;
 		for (Int j = 0; j < guardCount; ++j)
 		{
@@ -368,6 +371,20 @@ void AIPlayer::doTactics()
 	const Bool assemble = plan.target && plan.staging && (plan.shared || TheGameLogic->isNoRushActive());
 	if (defendingHome)
 		m_strategy = "Defending base";
+	// Every 5 seconds: the wave's objective, and what the units are shooting at.
+	if (TheGlobalData->m_aiTrace && now / 150 != (now - LOGICFRAMES_PER_SECOND / 2) / 150)
+	{
+		if (plan.target)
+			printf("GX_PLAN %u %d %d %d %.0f %.0f %s\n", now, me, int(plan.launch), int(plan.target->getID()),
+			       plan.target->getPosition()->x, plan.target->getPosition()->y, plan.target->getTemplate()->getName().str());
+		for (Object *unit = TheGameLogic->getFirstObject(); unit; unit = unit->getNextObject())
+		{
+			const Object *victim = unit->getControllingPlayer() == m_player && unit->getAI() && !unit->isKindOf(KINDOF_STRUCTURE) ?
+			    unit->getAI()->getCurrentVictim() : nullptr;
+			if (victim && victim->isKindOf(KINDOF_STRUCTURE))
+				printf("GX_FIRE %u %d %d %d %s\n", now, me, int(unit->getID()), int(victim->getID()), victim->getTemplate()->getName().str());
+		}
+	}
 
 	const TacticsScan scan = {
 		.now = now,

@@ -25,6 +25,9 @@
 
 using namespace MaverickAI;
 
+// Between the nearest enemy start on Defcon 6 (2195) and on Twilight Flame (2828).
+static constexpr Real kMixedWingEnemyRange = 2500.0f;
+
 
 void AIPlayer::wingSorties()
 {
@@ -180,7 +183,9 @@ void AIPlayer::wingSorties()
 	{
 		const UnsignedInt cash = m_player->getMoney()->countMoney();
 		// Away from Hostile Dawn the ground army shares the budget: three airfields hold twelve Raptors.
-		const Int goal = own ? 3 : max((fighters + stealth + 3) / 4, saving ? 3 : (cash >= 18000 ? 6 : (cash > 6500 ? 5 : 4)));
+		// Where the enemy starts close, two airfields: the rest goes to the ground army and the powers.
+		const Bool mixed = own && TheGameLogic->followsAIRules(AI_RULES_AIR_FORCE_MIX) && wingNearestEnemy() < kMixedWingEnemyRange;
+		const Int goal = own ? (mixed ? 2 : 3) : max((fighters + stealth + 3) / 4, saving ? 3 : (cash >= 18000 ? 6 : (cash > 6500 ? 5 : 4)));
 		if (orphaned || (fields < goal && cash >= 1300 && (fields < 2 || fighters >= fields * 2 || cash >= 4500)))
 			queueRushStructure(KINDOF_FS_AIRFIELD, goal);
 		if (now % (5 * second) == 0 && !orphaned && !own)
@@ -282,6 +287,8 @@ void AIPlayer::wingSorties()
 				continue;
 			if (TheGlobalData->m_aiTrace)
 				printf("GX_ABORT %u %d %d %d %d\n", now, m_player->getPlayerIndex(), int(jet->getID()), int(field->getID()), int(aa[j]->getID()));
+			if (TheGameLogic->followsAIRules(AI_RULES_GUN_MEMORY))
+				rememberGun(aa[j], now);
 			ai->aiEnter(TheGameLogic->findObjectByID(jet->getProducerID()), CMD_FROM_AI);
 			if (field->isKindOf(KINDOF_FS_AIRFIELD))
 			{
@@ -354,6 +361,52 @@ void AIPlayer::wingSorties()
 				++assembled;
 	Bool bust = FALSE;
 	const auto upgrade = TheUpgradeCenter->findUpgrade("Upgrade_AmericaBunkerBusters");
+	// From 173 the own wing also guards the base entrance, and detours stay inside maps of any size.
+	const Bool homeWing = own && TheGameLogic->followsAIRules(AI_RULES_HOME_WING);
+	const Coord3D entrance = homeWing ? wingEntrance() : m_wingPocket;
+	// From 174 the guns that turned a sortie back count while hidden. Seen ones are already in aa.
+	Coord3D hidden[hiddenGunSlots];
+	ObjectID hiddenID[hiddenGunSlots];
+	Int hiddenGuns = 0;
+	if (TheGameLogic->followsAIRules(AI_RULES_GUN_MEMORY))
+		for (HiddenGun &memory : m_hiddenGuns)
+		{
+			if (memory.gun == INVALID_ID)
+				continue;
+			const Object *gun = TheGameLogic->findObjectByID(memory.gun);
+			if (now >= memory.until || !gun || gun->isEffectivelyDead() || m_player->getRelationship(gun->getTeam()) != ENEMIES)
+			{
+				memory = HiddenGun();
+				continue;
+			}
+			Bool seen = FALSE;
+			for (Int i = 0; i < guns && !seen; ++i)
+				seen = aa[i] == gun;
+			if (seen)
+				continue;
+			hiddenID[hiddenGuns] = memory.gun;
+			hidden[hiddenGuns++] = memory.pos;
+		}
+	// From 176 the wing only flies where it sees the whole way, and favours enemies at its allies' bases.
+	const Bool seenRoute = formation && TheGameLogic->followsAIRules(AI_RULES_SEEN_ROUTE);
+	const Int me = m_player->getPlayerIndex();
+	Coord3D allyBases[MAX_PLAYER_COUNT];
+	Int allies = 0;
+	for (Int i = 0; seenRoute && i < ThePlayerList->getPlayerCount(); ++i)
+	{
+		Player *p = ThePlayerList->getNthPlayer(i);
+		if (p != m_player && p->isPlayableSide() && p->isPlayerActive() &&
+		    m_player->getRelationship(p->getDefaultTeam()) == ALLIES && maverickStartPositionLoc(p->getMpStartIndex(), &allyBases[allies]))
+			++allies;
+	}
+	Real edgeX = 3400.0f, edgeY = 3400.0f;
+	if (homeWing)
+	{
+		Region3D extent;
+		TheTerrainLogic->getExtent(&extent);
+		edgeX = extent.hi.x - 100.0f;
+		edgeY = extent.hi.y - 100.0f;
+	}
 	// Oil fields matter to every team; other maps have no fixed landmarks for them.
 	Coord3D oilFields[16];
 	Int derricks = 0;
@@ -387,7 +440,7 @@ void AIPlayer::wingSorties()
 		const Bool combo = tunnel && bomber && upgrade && m_player->hasUpgradeComplete(upgrade);
 		if (tunnel && (watching || !combo))
 			continue;
-		const Bool urgent = wingDist(pos, m_wingPocket) < sqr(840.0f);
+		const Bool urgent = wingDist(pos, m_wingPocket) < sqr(840.0f) || (homeWing && wingDist(pos, entrance) < sqr(600.0f));
 		// Do not chase passing jets and cargo flights across the map.
 		if (coordinated && aircraft && !urgent)
 			continue;
@@ -449,6 +502,9 @@ void AIPlayer::wingSorties()
 			if (wingDist(approach, gun) < sqr(raid ? 460.0f : (denyOil ? 410.0f : 255.0f)))
 				++danger;
 		}
+		for (Int i = 0; i < hiddenGuns; ++i)
+			if (hiddenID[i] != o->getID() && wingRouteUnsafe(m_wingPocket, pos, hidden[i], routes))
+				++danger;
 		// A scout can reveal an exposed airfield before the fourth jet assembles.
 		// Recheck the entire corridor on launch and do not repeat raids continuously.
 		const Bool runway = tactics && o->isKindOf(KINDOF_FS_AIRFIELD);
@@ -488,8 +544,9 @@ void AIPlayer::wingSorties()
 			{
 				candidate = Coord3D{m_wingPocket.x + dx * range * 0.55f - dy * lateral,
 				                    m_wingPocket.y + dy * range * 0.55f + dx * lateral, 0};
-				if (candidate.x < 100 || candidate.y < 100 || candidate.x > 3400 || candidate.y > 3400 ||
-				    !clearLeg(m_wingPocket, candidate, nullptr) || !clearLeg(candidate, pos, o))
+				if (candidate.x < 100 || candidate.y < 100 || candidate.x > edgeX || candidate.y > edgeY ||
+				    !clearLeg(m_wingPocket, candidate, nullptr) || !clearLeg(candidate, pos, o) ||
+				    (seenRoute && !urgent && (!wingLegSeen(me, m_wingPocket, candidate) || !wingLegSeen(me, candidate, pos))))
 					continue;
 				danger = 0;
 				bypass = TRUE;
@@ -501,11 +558,14 @@ void AIPlayer::wingSorties()
 		const Bool suppress = !formation && support && antiAir && ready >= 4;
 		if (!urgent && danger > (suppress ? 4 : (isRushAI() ? 2 : 1)))
 			continue;
+		Bool atAlly = FALSE;
+		for (Int i = 0; i < allies && !atAlly; ++i)
+			atAlly = wingDist(pos, allyBases[i]) < sqr(840.0f);
 		Int supporting = 0;
 		for (Int j = 0; j < engaged; ++j)
 			if (groundTargets[j] == o->getID())
 				++supporting;
-		const Real score = (heavy ? 240 : tank ? 152 : 0) + (supporting ? (antiAir ? 85 : 45) : 0) + (suppress ? 50 : 0) + (urgent ? 140 : 0) + (oil && !denyOil ? 50 : 0) +
+		const Real score = (heavy ? 240 : tank ? 152 : 0) + (supporting ? (antiAir ? 85 : 45) : 0) + (suppress ? 50 : 0) + (urgent ? 140 : 0) + (atAlly ? 90 : 0) + (oil && !denyOil ? 50 : 0) +
 		                   (runway     ? 70
 		                    : raid     ? 29
 		                    : combo      ? 105
@@ -517,6 +577,8 @@ void AIPlayer::wingSorties()
 		                   danger * 24 - WWMath::Sqrt(length) * 0.009f;
 		if (score <= bestScore || flight[0]->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, o, CMD_FROM_AI) <
 		                              ATTACKRESULT_POSSIBLE_AFTER_MOVING)
+			continue;
+		if (seenRoute && !urgent && !bypass && !wingLegSeen(me, m_wingPocket, pos))
 			continue;
 		best = o;
 		bestScore = score;
@@ -700,8 +762,8 @@ void AIPlayer::wingSorties()
 		for (Int j = 0; j < engaged; ++j)
 			if (groundTargets[j] == best->getID())
 				++supporting;
-		printf("GX_ORDER %u %d %d %s %d %d\n", now, m_player->getPlayerIndex(), int(best->getID()),
-		       best->getTemplate()->getName().str(), required, supporting);
+		printf("GX_ORDER %u %d %d %s %d %d %.0f %.0f\n", now, m_player->getPlayerIndex(), int(best->getID()),
+		       best->getTemplate()->getName().str(), required, supporting, best->getPosition()->x, best->getPosition()->y);
 	}
 	// Give both aircraft time to adopt the order before another target sweep.
 	m_wingNext = now + (routes && required <= 2 ? second * 3 / 5 : coordinated ? (required == 4 ? 8 * second : 2 * second) :

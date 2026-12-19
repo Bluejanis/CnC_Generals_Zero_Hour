@@ -56,6 +56,46 @@ void AIPlayer::commandTeams(const TacticsScan &scan)
 	Int flankersSent = 0;
 	Int fogPressSent = 0;
 
+	// From 178 a power plant counts more while it keeps known base defenses running. From 179: the known
+	// enemy base defenses that shoot at the ground, and whether own artillery near each outranges it.
+	const Bool artillerySiege = TheGameLogic->followsAIRules( AI_RULES_ARTILLERY_SIEGE );
+	Bool poweredDefenses[MAX_PLAYER_COUNT] = {};
+	Object *defenses[32];
+	Real defenseRange[32];
+	Bool covered[32] = {};
+	Int defenseCount = 0;
+	if( TheGameLogic->followsAIRules( AI_RULES_SIEGE_FOCUS ) )
+	{
+		for( Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject() )
+		{
+			if( !o->isKindOf( KINDOF_FS_BASE_DEFENSE ) || o->isEffectivelyDead() || o->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) ||
+				m_player->getRelationship( o->getTeam() ) != ENEMIES || !maverickKnowsAbout( o, me ) )
+				continue;
+			const Int owner = o->getControllingPlayer()->getPlayerIndex();
+			if( o->isKindOf( KINDOF_POWERED ) && owner >= 0 && owner < MAX_PLAYER_COUNT )
+				poweredDefenses[owner] = TRUE;
+			const Real reach = maverickGroundReach( o );
+			if( artillerySiege && defenseCount < 32 && reach > 0.0f && !maverickIsPureAASupport( o ) )
+			{
+				defenseRange[defenseCount] = reach;
+				defenses[defenseCount++] = o;
+			}
+		}
+		for( Object *o = TheGameLogic->getFirstObject(); o && defenseCount; o = o->getNextObject() )
+		{
+			if( o->getControllingPlayer() != m_player || o->isEffectivelyDead() || o->isContained() || !maverickIsLongRangeSiege( o ) )
+				continue;
+			const Real reach = maverickGroundReach( o );
+			for( Int i = 0; i < defenseCount; ++i )
+				covered[i] = covered[i] || (reach >= defenseRange[i] + 25.0f &&
+					sqr( o->getPosition()->x - defenses[i]->getPosition()->x ) + sqr( o->getPosition()->y - defenses[i]->getPosition()->y ) < sqr( 900.0f ));
+		}
+	}
+	const auto siegeValue = [&poweredDefenses]( const Object *structure ) {
+		const Int owner = structure->getControllingPlayer() ? structure->getControllingPlayer()->getPlayerIndex() : -1;
+		return maverickSiegeValue( structure, owner >= 0 && owner < MAX_PLAYER_COUNT && poweredDefenses[owner] );
+	};
+
 	for( Player::PlayerTeamList::const_iterator t = m_player->getPlayerTeams()->begin(); t != m_player->getPlayerTeams()->end(); ++t )
 	{
 		for( DLINK_ITERATOR<Team> iter = (*t)->iterate_TeamInstanceList(); !iter.done(); iter.advance() )
@@ -384,6 +424,49 @@ void AIPlayer::commandTeams(const TacticsScan &scan)
 					}
 				}
 
+				// GeneralsX @feature Bluejanis 18/12/2026 From 179 artillery that outranges a base defense shells it,
+				// and the short-range units wait outside its reach meanwhile instead of driving into it.
+				if( artillerySiege && defenseCount && !defendingHome && unit->isKindOf( KINDOF_CAN_ATTACK ) &&
+					unit->isAbleToAttack() && !isPureAASupport )
+				{
+					Int nearest = -1;
+					Real nearestSqr = FLT_MAX;
+					for( Int i = 0; i < defenseCount; ++i )
+					{
+						const Real dSqr = sqr( pos->x - defenses[i]->getPosition()->x ) + sqr( pos->y - defenses[i]->getPosition()->y );
+						if( dSqr < sqr( defenseRange[i] + 450.0f ) && dSqr < nearestSqr )
+						{
+							nearest = i;
+							nearestSqr = dSqr;
+						}
+					}
+					if( nearest >= 0 )
+					{
+						Object *defense = defenses[nearest];
+						const Real reach = defenseRange[nearest];
+						const Object *victim = ai->getCurrentVictim();
+						const BodyModuleInterface *defenseBody = defense->getBodyModule();
+						const Bool finishing = victim == defense && defenseBody &&
+							defenseBody->getHealth() < 0.35f * defenseBody->getMaxHealth();
+						if( maverickGroundReach( unit ) >= reach + 25.0f )
+						{
+							if( !(victim && victim->isKindOf( KINDOF_FS_BASE_DEFENSE )) &&
+								unit->getAbleToAttackSpecificObject( ATTACK_NEW_TARGET, defense, CMD_FROM_AI ) >= ATTACKRESULT_POSSIBLE_AFTER_MOVING )
+							{
+								ai->aiAttackObject( defense, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI );
+								continue;
+							}
+						}
+						else if( covered[nearest] && nearestSqr < sqr( reach + 60.0f ) && !finishing )
+						{
+							Coord3D back = maverickComputeOffsetToward( *defense->getPosition(), m_baseCenter, reach + 130.0f );
+							back.z = TheTerrainLogic->getGroundHeight( back.x, back.y );
+							ai->aiMoveToPosition( &back, CMD_FROM_AI );
+							continue;
+						}
+					}
+				}
+
 				// Keep long-range siege/artillery behind its heavy frontline screen
 				if( maverickIsLongRangeSiege( unit ) )
 				{
@@ -412,6 +495,43 @@ void AIPlayer::commandTeams(const TacticsScan &scan)
 						if( sqr( pos->x - standoff.x ) + sqr( pos->y - standoff.y ) > sqr( 120.0f ) )
 						{
 							ai->aiAttackMoveToPosition( &standoff, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI );
+							continue;
+						}
+					}
+				}
+
+				// GeneralsX @feature Bluejanis 18/12/2026 From 178 a unit shooting at a Command Center or barracks switches
+				// to the supply center, power plant, Propaganda or Strategy Center or factory next to it.
+				if( TheGameLogic->followsAIRules( AI_RULES_SIEGE_FOCUS ) && unit->isKindOf( KINDOF_CAN_ATTACK ) &&
+					unit->isAbleToAttack() && !isPureAASupport )
+				{
+					const Object *victim = ai->getCurrentVictim();
+					const Bool onStructure = victim && victim->isKindOf( KINDOF_STRUCTURE ) && !victim->isKindOf( KINDOF_FS_BASE_DEFENSE );
+					if( onStructure || (ai->isIdle() && enemyThreat == 0.0f) )
+					{
+						const Int current = onStructure ? siegeValue( victim ) : 0;
+						Object *better = nullptr;
+						Real bestValue = current + 25.0f;
+						const Real reachSqr = sqr( range + 350.0f );
+						for( Object *enemy = TheGameLogic->getFirstObject(); enemy; enemy = enemy->getNextObject() )
+						{
+							if( enemy == victim || !enemy->isKindOf( KINDOF_STRUCTURE ) || enemy->isKindOf( KINDOF_FS_BASE_DEFENSE ) ||
+								enemy->isEffectivelyDead() || m_player->getRelationship( enemy->getTeam() ) != ENEMIES ||
+								!maverickKnowsAbout( enemy, me ) || TheGameLogic->isNoRushProtected( enemy, m_player ) )
+								continue;
+							const Real dSqr = sqr( enemy->getPosition()->x - pos->x ) + sqr( enemy->getPosition()->y - pos->y );
+							if( dSqr > reachSqr )
+								continue;
+							const Real value = siegeValue( enemy ) - WWMath::Sqrtf( dSqr ) * 0.05f;
+							if( value <= bestValue ||
+								unit->getAbleToAttackSpecificObject( ATTACK_NEW_TARGET, enemy, CMD_FROM_AI ) < ATTACKRESULT_POSSIBLE_AFTER_MOVING )
+								continue;
+							bestValue = value;
+							better = enemy;
+						}
+						if( better != nullptr )
+						{
+							ai->aiAttackObject( better, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI );
 							continue;
 						}
 					}

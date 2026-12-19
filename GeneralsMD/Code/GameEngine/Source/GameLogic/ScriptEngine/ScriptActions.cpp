@@ -4091,6 +4091,11 @@ void ScriptActions::doGiveMoney(const AsciiString& playerName, Int money)
 	if (!m)
 		return;
 
+	if (TheGlobalData->m_aiTrace)
+	{
+		extern const char *g_gxRunningScript;
+		printf("GX_GIVEMONEY %u %d %d %s\n", TheGameLogic->getFrame(), player->getPlayerIndex(), money, g_gxRunningScript);
+	}
 	if (money < 0)
 		m->withdraw(-money);
 	else

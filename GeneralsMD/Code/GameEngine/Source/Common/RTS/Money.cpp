@@ -96,6 +96,8 @@ void Money::deposit(UnsignedInt amountToDeposit, Bool playSound, Bool trackIncom
 	}
 
 	m_money += amountToDeposit;
+	if (TheGlobalData->m_aiTrace && amountToDeposit >= 2000 && TheGameLogic)
+		printf("GX_DEPOSIT %u %d %u\n", TheGameLogic->getFrame(), m_playerIndex, amountToDeposit);
 
 	if( amountToDeposit > 0 )
 	{

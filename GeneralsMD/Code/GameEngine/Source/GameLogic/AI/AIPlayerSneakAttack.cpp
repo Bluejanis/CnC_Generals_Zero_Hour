@@ -195,7 +195,8 @@ void AIPlayer::raidFromTunnel(const Object *front, const ThingTemplate *tunnelTy
 			}
 			continue;
 		}
-		if (!o->isKindOf(KINDOF_CAN_ATTACK) || !o->getAI()->isIdle() || d > sqr(600.0f))
+		if (!o->isKindOf(KINDOF_CAN_ATTACK) || !o->getAI()->isIdle() || d > sqr(600.0f) ||
+		    (TheGameLogic->followsAIRules(AI_RULES_BOUND_UNITS) && maverickIsBound(o)))
 			continue;
 		Int best = -1;
 		for (Int i = 0; i < count; ++i)
@@ -301,7 +302,8 @@ void AIPlayer::prepareSneakAttack()
 				hasWorker |= o->isKindOf(KINDOF_DOZER);
 				continue;
 			}
-			if (!o->getAI()->isIdle() || !isInOwnBase(o->getPosition()) || !tunnels->isValidContainerFor(o, FALSE))
+			if (!o->getAI()->isIdle() || !isInOwnBase(o->getPosition()) || !tunnels->isValidContainerFor(o, FALSE) ||
+			    (TheGameLogic->followsAIRules(AI_RULES_BOUND_UNITS) && maverickIsBound(o)))
 				continue;
 			if (o->isKindOf(KINDOF_DOZER))
 			{

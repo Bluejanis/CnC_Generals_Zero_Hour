@@ -6961,8 +6961,12 @@ void ScriptEngine::checkConditionsForTeamNames(Script *pScript)
 //-------------------------------------------------------------------------------------------------
 /** Executes a script. */
 //-------------------------------------------------------------------------------------------------
+// For the -aiTrace lines of script actions.
+const char *g_gxRunningScript = "-";
+
 void ScriptEngine::executeScript( Script *pScript )
 {
+	g_gxRunningScript = pScript->getName().str();
 
 	pScript->setCurTime(0);
 	// If script is not active, return.

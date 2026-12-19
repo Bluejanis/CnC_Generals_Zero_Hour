@@ -131,6 +131,73 @@ void AIPlayer::assignRaptorWing()
 		return;
 	m_wingRole = WingRaptors;
 	m_wingPocket = m_baseCenter;
+	if (TheGlobalData->m_aiTrace)
+	{
+		const Coord3D entrance = wingEntrance();
+		printf("GX_WING %u %d %.0f %.0f %.0f %.0f %.0f\n", TheGameLogic->getFrame(), m_player->getPlayerIndex(),
+		       m_wingPocket.x, m_wingPocket.y, entrance.x, entrance.y, wingNearestEnemy());
+	}
+}
+
+// GeneralsX @feature ClaudeCode 18/12/2026 Distance to the closest enemy start. Where it is short (Defcon)
+// the Air Force cannot leave its ground to the allies and keeps a smaller wing.
+Real AIPlayer::wingNearestEnemy() const
+{
+	Real best = 1.0e9f;
+	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+	{
+		Player *p = ThePlayerList->getNthPlayer(i);
+		Coord3D start;
+		if (!p->isPlayableSide() || !p->isPlayerActive() || m_player->getRelationship(p->getDefaultTeam()) != ENEMIES ||
+		    !maverickStartPositionLoc(p->getMpStartIndex(), &start))
+			continue;
+		best = min(best, (Real)sqrt(wingDist(m_baseCenter, start)));
+	}
+	return best;
+}
+
+// GeneralsX @feature Bluejanis 18/12/2026 The side of the base that faces the enemy bases, where their
+// attacks come in. Without a pocket between two allies the Raptor wing has to cover it itself.
+Coord3D AIPlayer::wingEntrance() const
+{
+	Coord3D sum = {0, 0, 0};
+	Int count = 0;
+	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+	{
+		Player *p = ThePlayerList->getNthPlayer(i);
+		Coord3D start;
+		if (!p->isPlayableSide() || !p->isPlayerActive() || m_player->getRelationship(p->getDefaultTeam()) != ENEMIES ||
+		    !maverickStartPositionLoc(p->getMpStartIndex(), &start))
+			continue;
+		sum.x += start.x;
+		sum.y += start.y;
+		++count;
+	}
+	if (!count)
+		return m_wingPocket;
+	sum.x /= count;
+	sum.y /= count;
+	return maverickComputeOffsetToward(m_wingPocket, sum, 650.0f);
+}
+
+// GeneralsX @feature Bluejanis 18/12/2026 Raids on airfields turned back at the same hidden guns again
+// and again: the fog hid them by the next launch. Remember them for a while.
+void AIPlayer::rememberGun(const Object *gun, UnsignedInt now)
+{
+	HiddenGun *slot = &m_hiddenGuns[0];
+	for (HiddenGun &memory : m_hiddenGuns)
+	{
+		if (memory.gun == gun->getID())
+		{
+			slot = &memory;
+			break;
+		}
+		if (memory.until < slot->until)
+			slot = &memory;
+	}
+	slot->gun = gun->getID();
+	slot->pos = *gun->getPosition();
+	slot->until = now + 90 * LOGICFRAMES_PER_SECOND;
 }
 
 void AIPlayer::wingSupply()
@@ -407,6 +474,21 @@ Bool MaverickAI::wingRouteUnsafe(const Coord3D &from, const Coord3D &to, const C
 	nearest.x += ratio * dx;
 	nearest.y += ratio * dy;
 	return wingDist(nearest, gun) < sqr(routes ? 245.0f : 365.0f);
+}
+
+// GeneralsX @feature Bluejanis 18/12/2026 The player (or an ally) sees the whole leg right now, so no
+// gun can hide in the fog along it.
+Bool MaverickAI::wingLegSeen(Int playerIndex, const Coord3D &from, const Coord3D &to)
+{
+	const Real dx = to.x - from.x, dy = to.y - from.y;
+	const Int steps = max(1, Int(WWMath::Sqrtf(dx * dx + dy * dy) / 150.0f));
+	for (Int i = 0; i <= steps; ++i)
+	{
+		const Coord3D point = {from.x + dx * i / steps, from.y + dy * i / steps, 0};
+		if (ThePartitionManager->getShroudStatusForPlayer(playerIndex, &point) != CELLSHROUD_CLEAR)
+			return FALSE;
+	}
+	return TRUE;
 }
 
 Bool AIPlayer::waitsForVolley(ObjectID jet) const

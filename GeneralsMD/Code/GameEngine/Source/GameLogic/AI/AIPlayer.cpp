@@ -2582,6 +2582,10 @@ Object *AIPlayer::findSupplyCenter(Int minimumCash, Bool ownBaseOnly)
 		enemyCenter.set( (bounds.lo.x+bounds.hi.x)*0.5f, (bounds.lo.y+bounds.hi.y)*0.5f, 0);
 	}
 
+	// GeneralsX @bugfix Bluejanis 18/12/2026 From 177 a supply center placed off to the side, where the
+	// supplies left room, still serves them: the AI built three next to each other. And the supplies
+	// near the own base count before anybody has driven there: the AI never took its second dock.
+	const Bool sites = TheGameLogic->followsAIRules(AI_RULES_SUPPLY_SITES);
 	do {
 		for( obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject() )
 		{
@@ -2598,7 +2602,7 @@ Object *AIPlayer::findSupplyCenter(Int minimumCash, Bool ownBaseOnly)
 
 				// Make sure we don't have a supply center near it.
 				Coord3D center = *obj->getPosition();
-				Real radius = SUPPLY_CENTER_CLOSE_DIST + obj->getGeometryInfo().getBoundingCircleRadius();
+				Real radius = (sites ? 2 : 1)*SUPPLY_CENTER_CLOSE_DIST + obj->getGeometryInfo().getBoundingCircleRadius();
 
 				PartitionFilterAcceptByKindOf f1(MAKE_KINDOF_MASK(KINDOF_CASH_GENERATOR), KINDOFMASK_NONE);
 				PartitionFilterPlayer f2(m_player, true);	// Only find your own units.
@@ -2624,7 +2628,8 @@ Object *AIPlayer::findSupplyCenter(Int minimumCash, Bool ownBaseOnly)
 					// GeneralsX @feature fbraz3 02/12/2026 Allow Maverick to expand map-wide to any revealed, safe, unqueued supply source
 					if (!m_influence.isBuilt())
 						rebuildInfluence();
-					if (ThePartitionManager && ThePartitionManager->getShroudStatusForPlayer(m_player->getPlayerIndex(), obj->getPosition()) == CELLSHROUD_SHROUDED)
+					if (ThePartitionManager && ThePartitionManager->getShroudStatusForPlayer(m_player->getPlayerIndex(), obj->getPosition()) == CELLSHROUD_SHROUDED &&
+						!(sites && distSqr < sqr(1200.0f)))
 						continue;
 					if (m_influence.enemyAt(center.x, center.y) > m_influence.friendAt(center.x, center.y))
 						continue;
@@ -3408,6 +3413,14 @@ void AIPlayer::doUpgradesAndSkills()
 			case 3: skillset = &sideInfo->m_skillSet4; break;
 			case 4: skillset = &sideInfo->m_skillSet5; break;
 		}
+		// GeneralsX @feature ClaudeCode 18/12/2026 EA's Air Force skill sets leave out the rank-1 Carpet Bomb,
+		// so the first point waited for rank 3. The bombers are among the general's best damage dealers.
+		if (isMaverickAI() && TheGameLogic->followsAIRules(AI_RULES_AIR_FORCE_MIX) && m_player->getSide() == "AmericaAirForceGeneral")
+		{
+			const ScienceType carpet = TheScienceStore->getScienceFromInternalName("SCIENCE_AirF_CarpetBomb");
+			if (carpet != SCIENCE_INVALID && !m_player->hasScience(carpet) && m_player->isCapableOfPurchasingScience(carpet))
+				m_player->attemptToPurchaseScience(carpet);
+		}
 		Int i;
 		for (i=0; i<skillset->m_numSkills; i++) {
 			ScienceType science = skillset->m_skills[i];
@@ -3459,6 +3472,15 @@ void AIPlayer::update()
 	const Bool noRushMatch = TheGameLogic->getNoRushMinutes() != 0;
 	const Bool stalled = isRushAI() && !noRushMatch && rushIsStalled(m_player);
 	updateWing();
+	if (TheGlobalData->m_aiTrace && TheGameLogic->getFrame() == 10)
+		for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+			if (o->isKindOf(KINDOF_STRUCTURE) && o->isKindOf(KINDOF_SUPPLY_SOURCE))
+				printf("GX_SOURCE %d %d %.0f %.0f %s\n", m_player->getPlayerIndex(), int(o->getID()), o->getPosition()->x, o->getPosition()->y, o->getTemplate()->getName().str());
+	// Every 30 seconds: unspent money, power and what the AI is doing.
+	if (TheGlobalData->m_aiTrace && TheGameLogic->getFrame() % (30 * LOGICFRAMES_PER_SECOND) == 0)
+		printf("GX_ECON %u %d %u %d %d %s\n", TheGameLogic->getFrame(), m_player->getPlayerIndex(),
+		       m_player->getMoney()->countMoney(), int(m_player->getEnergy()->getProduction()),
+		       int(m_player->getEnergy()->getConsumption()), m_strategy ? m_strategy : "-");
 	if (isRushAI() && !noRushMatch && !stalled && m_wingRole!=WingPocket)
 		doRushOpening();
 
@@ -3799,7 +3821,7 @@ void AIPlayer::xfer( Xfer *xfer )
 {
 
 	// version
-	XferVersion currentVersion = 5;
+	XferVersion currentVersion = 6;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -4044,6 +4066,13 @@ void AIPlayer::xfer( Xfer *xfer )
 			xfer->xferObjectID(&guard);
 		xfer->xferUnsignedInt(&m_nextBunkerOrder);
 	}
+	if (version >= 6)
+		for (HiddenGun &memory : m_hiddenGuns)
+		{
+			xfer->xferObjectID(&memory.gun);
+			xfer->xferCoord3D(&memory.pos);
+			xfer->xferUnsignedInt(&memory.until);
+		}
 
 }
 

@@ -326,6 +326,9 @@ protected:
 	void assignRaptorWing();
 	void wingSorties();
 	void followTunnelStrike();
+	Coord3D wingEntrance() const;
+	Real wingNearestEnemy() const;
+	void rememberGun(const Object *gun, UnsignedInt now);
 	void wingFlank();
 	void wingSupply();
 	enum WingRole { WingPending, WingPocket, WingFlank, WingNone, WingRaptors };
@@ -368,6 +371,15 @@ protected:
 	UnsignedInt m_routeDeadline = 0;
 	ObjectID m_wingGuard[wingPosts] = {};
 	UnsignedInt m_nextBunkerOrder = 0;
+	// Guns that turned a sortie back: they still count while the fog hides them again.
+	struct HiddenGun
+	{
+		ObjectID gun = INVALID_ID;
+		Coord3D pos = {};
+		UnsignedInt until = 0;
+	};
+	enum { hiddenGunSlots = 6 };
+	HiddenGun m_hiddenGuns[hiddenGunSlots] = {};
 	Bool rushHasKnownOpponent(const char *faction);
 	Int rushWarFactoryLimit();
 	void queueRushStructure(KindOfType kind, Int goal);

@@ -32,6 +32,7 @@
 #include "Common/AudioEventRTS.h"
 #include "Common/MiscAudio.h"
 #include "Common/Player.h"
+#include "GameLogic/GameLogic.h"
 #include "Common/Xfer.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Module/MoneyCrateCollide.h"
@@ -57,6 +58,8 @@ Bool MoneyCrateCollide::executeCrateBehavior( Object *other )
 
 	money += getUpgradedSupplyBoost(other);
 
+	if (TheGlobalData->m_aiTrace)
+		printf("GX_CRATE %u %d %u\n", TheGameLogic->getFrame(), other->getControllingPlayer()->getPlayerIndex(), money);
 	other->getControllingPlayer()->getMoney()->deposit( money );
 	other->getControllingPlayer()->getScoreKeeper()->addMoneyEarned( money );
 

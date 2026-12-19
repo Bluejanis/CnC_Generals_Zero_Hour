@@ -2,6 +2,19 @@ Unofficial GeneralsX Zero Hour build based on GeneralsX 1.5.0.
 
 All players need this release, otherwise matches with AI players go out of sync.
 
+## New in 1.6.5
+
+- **The game updates itself.** At start it looks for a newer release of this fork and downloads it in the background while you are in the menus (slowly during a match), checked against GitHub's checksum. It installs when you quit; the button at the bottom right shows the download and then *Update … ready - click to restart*. Windows replaces the files in the game folder and keeps your own files there (Options.ini, hotkeys), Mac swaps GeneralsXZH.app, the Linux Flatpak reinstalls its bundle. A folder the game cannot write to (Program Files, or a Mac app started from Downloads) gets a button to the release page instead. Install this release by hand once; later ones arrive by themselves.
+- Air Force AI attacks with its Raptor wing only where it has seen the whole route. Elsewhere the wing covers its allies. On Hostile Dawn the pocket now loses about half as many aircraft.
+- Air Force AI buys the Carpet Bomb with its first promotion and uses it. Where the enemy starts close, as on Defcon 6, its Raptor wing stops at eight Raptors, so more money goes to the ground army.
+- AI players place a new Supply Center only where no own one already serves the pile, and also use a supply in their own base that they have not seen yet. On Tournament Desert the rush AI built 12 to 17 Supply Centers before, several of them side by side; now it builds 4 to 6.
+- AI attacks go for supply buildings, then the Propaganda or Strategy Center, war factories and airfields, then power plants and barracks. The Command Center comes last. Power plants rank higher when they power base defenses.
+- AI artillery that outranges a base defense shells it, while shorter-ranged units wait outside its reach. The range check reads a Patriot Battery's own range, not the longer range it borrows from a neighbouring Patriot.
+- Away from Hostile Dawn the Raptor wing guards the side of the base the enemies come from, and Raptors remember where hidden anti-air shot at them.
+- Stinger Site soldiers stay at their site. Before, the AI sent them on raids, where they died and the site replaced them for free.
+- The AI trace (`-aiTrace`) also logs captured oil derricks, money from scripts and crates, construction sites and the AI's attack targets.
+- Replays from 1.6.2 and later play back unchanged.
+
 ## New in 1.6.4
 
 - Press **Pause/Break** or use **Pause** and **Resume** in the in-game menu. In multiplayer only the host pauses, and play resumes after two minutes. A pause no longer opens the disconnect window.
