@@ -184,8 +184,12 @@ void AIPlayer::wingSorties()
 		const UnsignedInt cash = m_player->getMoney()->countMoney();
 		// Away from Hostile Dawn the ground army shares the budget: three airfields hold twelve Raptors.
 		// Where the enemy starts close, two airfields: the rest goes to the ground army and the powers.
-		const Bool mixed = own && TheGameLogic->followsAIRules(AI_RULES_AIR_FORCE_MIX) && wingNearestEnemy() < kMixedWingEnemyRange;
-		const Int goal = own ? (mixed ? 2 : 3) : max((fighters + stealth + 3) / 4, saving ? 3 : (cash >= 18000 ? 6 : (cash > 6500 ? 5 : 4)));
+		// Where it starts far, the wing grows past twelve to twenty and more once the money is there.
+		const Bool mix = own && TheGameLogic->followsAIRules(AI_RULES_AIR_FORCE_MIX);
+		const Bool mixed = mix && wingNearestEnemy() < kMixedWingEnemyRange;
+		const Int wide = fighters >= 11 && !saving ? (cash >= 18000 ? 6 : (cash > 4000 ? 5 : 3)) : 3;
+		const Int goal = own ? (mixed ? 2 : (mix ? max(fields, wide) : 3)) :
+		    max((fighters + stealth + 3) / 4, saving ? 3 : (cash >= 18000 ? 6 : (cash > 6500 ? 5 : 4)));
 		if (orphaned || (fields < goal && cash >= 1300 && (fields < 2 || fighters >= fields * 2 || cash >= 4500)))
 			queueRushStructure(KINDOF_FS_AIRFIELD, goal);
 		if (now % (5 * second) == 0 && !orphaned && !own)

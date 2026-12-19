@@ -392,6 +392,7 @@ protected:
 	void doRetreats();
 	void doCapture();
 	void doHijack();
+	void doUnitAbilities();
 
 protected:
 

@@ -173,6 +173,68 @@ static OffensivePlan planOffensive(Player *player, UnsignedInt now)
 }
 
 
+// GeneralsX @feature ClaudeCode 19/12/2026 An ally that does not plan with us (a human, or EA's AI) attacking
+// a base with a group: the enemy building closest to its fighting units. Allied Maverick AIs share their
+// plan instead. A skirmish in the field is not an attack to join.
+static Object *allyPush(Player *player, UnsignedInt now)
+{
+	const Int me = player->getPlayerIndex();
+	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+	{
+		Player *ally = ThePlayerList->getNthPlayer(i);
+		if (!ally || ally == player || !ally->isPlayerActive() || !ally->isPlayableSide() ||
+		    player->getRelationship(ally->getDefaultTeam()) != ALLIES)
+			continue;
+		const AIPlayer *controller = ally->getComputerController();
+		Coord3D home;
+		if ((controller && controller->isMaverickAI()) || !maverickStartPositionLoc(ally->getMpStartIndex(), &home))
+			continue;
+		Coord3D sum{};
+		Int fighting = 0;
+		for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+		{
+			if (o->getControllingPlayer() != ally || o->isEffectivelyDead() || o->isContained() || !o->getAI() ||
+			    o->isKindOf(KINDOF_STRUCTURE) || o->isKindOf(KINDOF_DOZER) || o->isKindOf(KINDOF_HARVESTER) ||
+			    o->isKindOf(KINDOF_AIRCRAFT) || !o->isKindOf(KINDOF_CAN_ATTACK))
+				continue;
+			const Object *victim = o->getAI()->getCurrentVictim();
+			// Fighting away from its own base: its defence is the base-threat code's job.
+			if (!victim || player->getRelationship(victim->getTeam()) != ENEMIES ||
+			    wingDist(*o->getPosition(), home) < sqr(900.0f))
+				continue;
+			sum.x += o->getPosition()->x;
+			sum.y += o->getPosition()->y;
+			++fighting;
+		}
+		if (fighting < 6)
+			continue;
+		sum.x /= fighting;
+		sum.y /= fighting;
+		Object *target = nullptr;
+		Real best = sqr(600.0f);
+		for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+		{
+			if (o->isEffectivelyDead() || !o->isKindOf(KINDOF_STRUCTURE) || player->getRelationship(o->getTeam()) != ENEMIES ||
+			    (!maverickKnowsAbout(o, me) && !maverickKnowsAbout(o, ally->getPlayerIndex())))
+				continue;
+			const Real d = wingDist(*o->getPosition(), sum);
+			if (d < best)
+			{
+				best = d;
+				target = o;
+			}
+		}
+		if (target)
+		{
+			if (TheGlobalData->m_aiTrace && now / 150 != (now - LOGICFRAMES_PER_SECOND / 2) / 150)
+				printf("GX_JOIN %u %d %d %d %.0f %.0f %d %s\n", now, me, ally->getPlayerIndex(), fighting, sum.x, sum.y,
+				       int(target->getID()), target->getTemplate()->getName().str());
+			return target;
+		}
+	}
+	return nullptr;
+}
+
 void AIPlayer::doTactics()
 {
 	if( m_player == nullptr || !m_player->isPlayableSide() || !m_baseCenterSet )
@@ -367,7 +429,18 @@ void AIPlayer::doTactics()
 
 	const Bool defendingHome = (baseUnderAttack || threatenedRaider != nullptr);
 	const Bool adaptive = TheGameLogic->usesTeamStrategy();
-	const OffensivePlan plan = adaptive && !defendingHome ? planOffensive(m_player, now) : OffensivePlan{};
+	OffensivePlan plan = adaptive && !defendingHome ? planOffensive(m_player, now) : OffensivePlan{};
+	Object *push = adaptive && !defendingHome && !plan.launch && TheGameLogic->followsAIRules(AI_RULES_ALLY_ATTACKS) ?
+	    allyPush(m_player, now) : nullptr;
+	if (push)
+	{
+		plan.target = push;
+		plan.launch = TRUE;
+		plan.shared = TRUE;
+		plan.staging = FALSE;
+		plan.rally = maverickComputeOffsetToward(m_baseCenter, *push->getPosition(), 220.0f);
+		plan.rally.z = TheTerrainLogic->getGroundHeight(plan.rally.x, plan.rally.y);
+	}
 	const Bool assemble = plan.target && plan.staging && (plan.shared || TheGameLogic->isNoRushActive());
 	if (defendingHome)
 		m_strategy = "Defending base";
@@ -411,7 +484,7 @@ void AIPlayer::doTactics()
 		(!adaptive || (!TheGameLogic->getNoRushMinutes() && !rushIsStalled(m_player)));
 	const UnsignedInt waveStart = (rushOpening ? 42u : 90u)*LOGICFRAMES_PER_SECOND;
 	const Bool joint = plan.shared;
-	const UnsignedInt waveDelay = (joint ? 20u : rushOpening ? 20u :
+	const UnsignedInt waveDelay = (push ? 45u : joint ? 20u : rushOpening ? 20u :
 		adaptive ? 54u + 6u * openingStyle(m_player) : 75u) * LOGICFRAMES_PER_SECOND;
 	if( !TheGameLogic->isNoRushActive() && !defendingHome && now >= waveStart && (!joint || plan.launch) &&
 		(m_maverickLastRushFrame == 0 || now - m_maverickLastRushFrame >= waveDelay) )
@@ -527,7 +600,7 @@ void AIPlayer::doTactics()
 			}
 
 			const Bool earlyRush = (now < (UnsignedInt)(300 * LOGICFRAMES_PER_SECOND));
-			const Int minWave = (joint || rushOpening) ? 2 : (earlyRush ? 3 : 5);
+			const Int minWave = push ? 4 : (joint || rushOpening) ? 2 : (earlyRush ? 3 : 5);
 			const Int reserveCount = joint ? numAvail / 4 : earlyRush ? ((numAvail >= 4) ? 1 : 0) : max<Int>( 2, (numAvail * 3) / 10 );
 			if( numAvail - reserveCount >= minWave )
 			{
@@ -562,7 +635,7 @@ void AIPlayer::doTactics()
 				mid.y = (m_baseCenter.y + rushTarget.y) * 0.5f;
 				mid.z = TheTerrainLogic->getGroundHeight( mid.x, mid.y );
 
-				if( directDist > 900.0f && avgWaveDistSqr > sqr( 900.0f ) && (earlyRush || (adaptive && rushIsStalled(m_player)) || m_influence.enemyAt( mid.x, mid.y ) > 0.0f) )
+				if( !push && directDist > 900.0f && avgWaveDistSqr > sqr( 900.0f ) && (earlyRush || (adaptive && rushIsStalled(m_player)) || m_influence.enemyAt( mid.x, mid.y ) > 0.0f) )
 				{
 					const Real perpX = -WWMath::Div_Safe( directDy, directDist, 0.0f );
 					const Real perpY = WWMath::Div_Safe( directDx, directDist, 0.0f );
@@ -598,7 +671,7 @@ void AIPlayer::doTactics()
 					const Coord3D *dest = maverickIsLongRangeSiege( availUnits[ i ] ) ? &waveSiegePos : &waveMoveTarget;
 					availUnits[ i ]->getAI()->aiAttackMoveToPosition( dest, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI );
 				}
-				m_strategy = joint ? "Joint attack" : (rushOpening ? "Raiding economy" : "Attacking");
+				m_strategy = push ? "Joining ally" : joint ? "Joint attack" : (rushOpening ? "Raiding economy" : "Attacking");
 				m_maverickLastRushFrame = now;
 			}
 		}

@@ -3413,13 +3413,22 @@ void AIPlayer::doUpgradesAndSkills()
 			case 3: skillset = &sideInfo->m_skillSet4; break;
 			case 4: skillset = &sideInfo->m_skillSet5; break;
 		}
-		// GeneralsX @feature ClaudeCode 18/12/2026 EA's Air Force skill sets leave out the rank-1 Carpet Bomb,
-		// so the first point waited for rank 3. The bombers are among the general's best damage dealers.
+		// GeneralsX @feature ClaudeCode 18/12/2026 EA's Air Force skill sets leave out the rank-1 powers,
+		// so the first point waited for rank 3. A player takes the Spy Drone first and the Carpet Bomb
+		// second: the bombers are among the general's best damage dealers.
 		if (isMaverickAI() && TheGameLogic->followsAIRules(AI_RULES_AIR_FORCE_MIX) && m_player->getSide() == "AmericaAirForceGeneral")
 		{
-			const ScienceType carpet = TheScienceStore->getScienceFromInternalName("SCIENCE_AirF_CarpetBomb");
-			if (carpet != SCIENCE_INVALID && !m_player->hasScience(carpet) && m_player->isCapableOfPurchasingScience(carpet))
-				m_player->attemptToPurchaseScience(carpet);
+			static const char *const kFirstPowers[] = { "SCIENCE_SpyDrone", "SCIENCE_AirF_CarpetBomb" };
+			for (const char *name : kFirstPowers)
+			{
+				const ScienceType science = TheScienceStore->getScienceFromInternalName(name);
+				if (science == SCIENCE_INVALID || m_player->hasScience(science))
+					continue;
+				if (m_player->isCapableOfPurchasingScience(science) && m_player->attemptToPurchaseScience(science) &&
+				    TheGlobalData->m_aiTrace)
+					printf("GX_SCIENCE %u %d %s\n", TheGameLogic->getFrame(), m_player->getPlayerIndex(), name);
+				break;
+			}
 		}
 		Int i;
 		for (i=0; i<skillset->m_numSkills; i++) {
@@ -3445,6 +3454,9 @@ void AIPlayer::doUpgradesAndSkills()
 			}
 			if (m_player->isCapableOfPurchasingScience(science)) {
 				if (m_player->attemptToPurchaseScience(science)) {
+						if (TheGlobalData->m_aiTrace)
+							printf("GX_SCIENCE %u %d %s\n", TheGameLogic->getFrame(), m_player->getPlayerIndex(),
+							       TheScienceStore->getInternalNameForScience(science).str());
 						AsciiString msg = TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey());
 						msg.concat(" purchases from SkillSet");
 						msg.concat('1'+m_skillsetSelector);
@@ -3518,6 +3530,7 @@ void AIPlayer::update()
 			digOilTunnels();
 		}
 		doHijack();
+		doUnitAbilities();
 	}
 
 	if (TheGameLogic->followsAIRules(AI_RULES_MASS_STRIKES) && m_baseCenterSet &&

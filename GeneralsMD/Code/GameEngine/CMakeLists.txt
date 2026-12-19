@@ -850,6 +850,7 @@ set(GAMEENGINE_SRC
     Source/GameLogic/AI/AIPlayerTactics.cpp
     Source/GameLogic/AI/AIPlayerTeamTactics.cpp
     Source/GameLogic/AI/AIPlayerTunnelNetwork.cpp
+    Source/GameLogic/AI/AIPlayerUnitAbilities.cpp
     Source/GameLogic/AI/AIPlayerUnitTraits.cpp
     Source/GameLogic/AI/AISkirmishPlayer.cpp
     Source/GameLogic/AI/AIStates.cpp
